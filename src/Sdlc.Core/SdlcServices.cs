@@ -24,6 +24,7 @@ using Sdlc.Core.PullRequests;
 using Sdlc.Core.Themes;
 using Sdlc.Core.Proposals;
 using Sdlc.Core.Reports;
+using Sdlc.Core.Runs;
 using Sdlc.Core.Series;
 using Sdlc.Core.Solutions;
 using Sdlc.Core.Successors;
@@ -77,6 +78,8 @@ public static class SdlcServices
         // Work trackers, read through the platforms' own CLIs so the binary never holds a token (D-89).
         services.TryAddSingleton<ITracker, CliTracker>();
         services.TryAddSingleton<IAgentProcess, CliAgentProcess>();
+        services.TryAddSingleton<ISuiteRunner, DotnetSuiteRunner>();
+        services.TryAddSingleton<IWaveRunner, NoWaveRunner>();
         services.TryAddSingleton<IBranchPolicies, CliBranchPolicies>();
 
         // Operate's store and the tracker it files into, both through the platforms' CLIs (D-89).
@@ -181,12 +184,18 @@ public static class SdlcServices
         // A series: wave after wave into one branch, ending in one pull request, and the one report a run of several
         // cycles ends on, a wave's or a series'.
         services.AddStartSeriesRequestHandler();
-        services.AddNextWaveRequestHandler();
-        services.AddAddFixRequestHandler();
         services.AddSeriesScopeRequestHandler();
         services.AddSeriesStatusRequestHandler();
-        services.AddSeriesRunRequestHandler();
         services.AddRunReportRequestHandler();
+
+        // A run's cycles built side by side and merged into its branch one at a time, each merge tested where it lands,
+        // by the binary rather than an agent (D-234).
+        services.AddMergeIntoRunRequestHandler();
+        services.AddDriveSeriesRequestHandler();
+        services.AddRunPullRequestRequestHandler();
+        services.AddRunWaveRequestHandler();
+        services.AddWaveStepsRequestHandler();
+        services.AddWaveDeferRequestHandler();
 
         // The reading halves. A constraint stops a cycle doing something; a decision stops it
         // re-deciding something, and a theme stops it inventing a colour. All three are rendered on
@@ -222,6 +231,7 @@ public static class SdlcServices
         // The factory's pipeline, written on request rather than at adoption: a factory is a choice a team
         // makes after running cycles by hand (D-84, D-91).
         services.AddWriteFactoryPipelineRequestHandler();
+        services.AddStartFactoryRequestHandler();
 
         // A lead, fetched and made one shape for 'intent --from' to interview from (D-89).
         services.AddReadLeadRequestHandler();

@@ -89,6 +89,7 @@ public static class ApprovalRenderer
         GateDecision.Denied => "denying",
         GateDecision.Reopened => "reopening a standing approval",
         GateDecision.Deviations => "answering the deviations",
+        GateDecision.AcceptedChecks => "accepting checks a newer release changed",
         _ => "deciding",
     };
 

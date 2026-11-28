@@ -4,8 +4,8 @@ From an adopted solution to a pipeline that builds your approved plans whenever 
 an hour the first time. `running-the-factory.md` is what you do every day once it is running; this is the
 part you do once.
 
-**What you will have at the end:** a pipeline you start, which runs one series: wave after wave, up to the
-number of waves you ask for, every plan you approved and admitted is built and verified into one branch,
+**What you will have at the end:** a pipeline you start, which runs one series: wave after wave, until nothing on
+its list can be worked, every plan you approved and admitted is built and verified into one branch,
 `series/<id>`, in wave order — and under `approval: none` the ready successors are planned and built too — ending
 in one pull request, whose body is the series' report. When it finishes you read that, and the sitrep, and merge. Nothing
 schedules it: starting it is the decision to spend (D-143). **It never merges anything itself,
@@ -222,7 +222,7 @@ sitrep. Review the pull request as you would a person's, and merge it — or clo
 
 There is no schedule to switch on. When `sdlc cycles --queued` lists what you want built, start the pipeline —
 from the Actions tab or Pipelines > Run pipeline, or `gh workflow run sdlc-factory.yml` / `az pipelines run
---name <its name>` — and set `waves` to how many waves the series may run, one unless you say. Start it before you leave and it has run by the
+--name <its name>` — and set `buffer` to how many cycles each wave may have in progress at once, 2 unless you say; the series takes on its list, printed with its size when it starts. Start it before you leave and it has run by the
 morning; start it again once your merges have made the next cycles ready.
 
 From here, `running-the-factory.md` is the routine: admit plans, start a run, read the sitrep, merge.

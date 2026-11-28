@@ -225,19 +225,20 @@ public sealed class FactoryPipelineTests
     [TestMethod]
     [DataRow(Platform.GitHub)]
     [DataRow(Platform.AzureDevOps)]
-    public void The_factory_runs_only_a_series_of_the_waves_asked_for_checked_before_anything_starts(Platform platform)
+    public void The_factory_runs_only_a_series_with_the_cycle_buffer_asked_for_checked_before_anything_starts(Platform platform)
     {
-        // The factory runs only series: the number of waves is text typed into a form, so it is refused unless it is a
-        // whole number before the series starts, and the worktree 'series start' prints is where its process runs.
+        // The factory runs only series: the cycle buffer is text typed into a form, so it is refused unless it is a whole
+        // number before the series starts, and the worktree 'series start' prints is where its waves run (D-236).
         string pipeline = FactoryPipeline.Text(platform, "development");
 
         int check = pipeline.IndexOf("*[!0-9]*) echo", StringComparison.Ordinal);
-        int start = pipeline.IndexOf("series=\"$(sdlc series start --waves \"$WAVES\")\" || exit 1", StringComparison.Ordinal);
+        int start = pipeline.IndexOf("series=\"$(sdlc series start --buffer \"$BUFFER\")\" || exit 1", StringComparison.Ordinal);
         int run = pipeline.IndexOf("sdlc series run --solution \"$series\"", StringComparison.Ordinal);
 
         Assert.IsTrue(check > 0 && start > check && run > start, "The number is checked, then the series starts, then it runs.");
-        StringAssert.Contains(pipeline, "WAVES: ${{ ", "It arrives through the environment, never pasted into the script.");
-        StringAssert.Contains(pipeline, platform == Platform.GitHub ? "      waves:" : "  - name: waves");
+        StringAssert.Contains(pipeline, "BUFFER: ${{ ", "It arrives through the environment, never pasted into the script.");
+        StringAssert.Contains(pipeline, platform == Platform.GitHub ? "      buffer:" : "  - name: buffer");
+        Assert.IsFalse(pipeline.Contains("--waves", StringComparison.Ordinal), "A series has no number of waves to ask for.");
         Assert.IsFalse(pipeline.Contains("/sdlc:build", StringComparison.Ordinal), "No cycle is built outside a series.");
         Assert.IsFalse(pipeline.Contains("CYCLE", StringComparison.Ordinal), "There is no one cycle to ask for any more.");
         Assert.IsFalse(pipeline.Contains("series run --solution \"$series\" --permission-mode", StringComparison.Ordinal), "The series' process keeps its permission checks.");
@@ -343,7 +344,7 @@ public sealed class FactoryPipelineTests
         Assert.IsTrue(sitrep > 0);
         string retired = "            - script: echo queued" + Environment.NewLine + "              displayName: build the queue" + Environment.NewLine + Environment.NewLine;
         string stale = "            - script: echo ${{ parameters.cycle }}" + Environment.NewLine + "              displayName: name the cycle" + Environment.NewLine + Environment.NewLine;
-        string own = "            - script: echo ${{ parameters.waves }}" + Environment.NewLine + "              displayName: say how many waves" + Environment.NewLine + Environment.NewLine;
+        string own = "            - script: echo ${{ parameters.buffer }}" + Environment.NewLine + "              displayName: say the buffer" + Environment.NewLine + Environment.NewLine;
         string older = template[..sitrep] + retired + stale + own + template[sitrep..];
         CycleWorkspace.WriteRaw(path, older);
         using var gate = Gate.For(workspace.Root);
@@ -353,7 +354,7 @@ public sealed class FactoryPipelineTests
 
         Assert.IsFalse(written.Contains("build the queue", StringComparison.Ordinal), "A retired name is left out.");
         Assert.IsFalse(written.Contains("parameters.cycle", StringComparison.Ordinal), "A step reading a parameter this release dropped could only fail.");
-        StringAssert.Contains(written, "say how many waves", "A step reading a parameter this release declares is the team's, and carried.");
+        StringAssert.Contains(written, "say the buffer", "A step reading a parameter this release declares is the team's, and carried.");
         string report = WriteFactoryPipeline.Render(merged);
         StringAssert.Contains(report, "'build the queue', which an older release wrote");
         StringAssert.Contains(report, "'name the cycle', which reads 'cycle', a parameter this release does not declare");
@@ -444,5 +445,26 @@ public sealed class FactoryPipelineTests
             StringAssert.Contains(pipeline, pinned);
             StringAssert.Contains(pipeline, unpinned);
         }
+    }
+
+    [TestMethod]
+    public async Task Starting_the_factory_is_one_command_worked_out_from_the_platform_its_branch_and_the_buffer()
+    {
+        using var workspace = CycleWorkspace.Create();
+        CycleWorkspace.WriteRaw(SolutionDocument.PathIn(workspace.Root), "---\norigin: adopted\nplatform: azure-devops\nintegration_branch: integration\n---\n");
+        using var gate = Gate.For(workspace.Root);
+
+        Result<StartFactory.Response> missing = await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query());
+        Assert.IsTrue(missing.IsFailed, "With no pipeline written there is nothing to start.");
+        StringAssert.Contains(missing.Errors[0].Message, "'sdlc factory'");
+
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.AzureDevOps)), FactoryPipeline.Text(Platform.AzureDevOps, "integration"));
+        StartFactory.Response azure = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(Buffer: 1))).Value;
+        Assert.AreEqual("az pipelines run --name sdlc-factory --branch integration --parameters buffer=1", azure.Line);
+
+        CycleWorkspace.WriteRaw(SolutionDocument.PathIn(workspace.Root), "---\norigin: adopted\nplatform: github\n---\n");
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.GitHub)), FactoryPipeline.Text(Platform.GitHub, "development"));
+        StartFactory.Response github = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query())).Value;
+        Assert.AreEqual("gh workflow run sdlc-factory.yml --ref development -f buffer=2", github.Line, "The pipeline's own default buffer when none is given.");
     }
 }

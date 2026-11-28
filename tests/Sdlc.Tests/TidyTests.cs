@@ -88,8 +88,8 @@ public sealed class TidyTests
         FakeRepository git = new() { Base = "base" };
         git.Refs.UnionWith([At, wave, series, "origin/" + series]);
         git.Files[$"{At}:{Folder(Merged)}verify.md"] = "---\ncycle: " + Merged + "\noutcome: pass\n---\n\n# Done\n";
-        git.Files[$"{series}:.sdlc/series/{Open}/series.json"] = Sdlc.Core.Series.SeriesRecord.Start(Open, DateTimeOffset.UnixEpoch, 3, Sdlc.Core.Solutions.ApprovalRequirement.None)
-            .WithWave(DateTimeOffset.UnixEpoch, [new Sdlc.Core.Series.SeriesItem(Sdlc.Core.Series.SeriesItemKind.Parked, Open, Open)])
+        git.Files[$"{series}:.sdlc/series/{Open}/series.json"] = Sdlc.Core.Series.SeriesRecord.Start(Open, DateTimeOffset.UnixEpoch, Sdlc.Core.Solutions.ApprovalRequirement.None)
+            .Carrying(DateTimeOffset.UnixEpoch, [new Sdlc.Core.Series.SeriesItem(Sdlc.Core.Series.SeriesItemKind.Parked, Open, Open)])
             .Write();
         git.WorktreeList.Add(("/repo", "master"));
         git.WorktreeList.Add(($"/repo.series/{Open}", series));
@@ -101,10 +101,10 @@ public sealed class TidyTests
         Sdlc.Core.Factory.Sitrep.Response page = await Sitrep(git);
         CollectionAssert.AreEqual(new[] { wave, series }, page.Runs.Select(run => run.Branch).ToArray(), "Each once, the local branch read before the remote's, in id order.");
         Assert.AreEqual(1, page.Runs[1].Waves);
-        Assert.AreEqual(3, page.Runs[1].Limit);
+        Assert.IsNull(page.Runs[1].Limit, "A series has no wave limit: it runs until nothing on its list can be worked.");
         string rendered = Sdlc.Core.Factory.SitrepRenderer.Render(page);
         StringAssert.Contains(rendered, "## Waves and series open");
-        StringAssert.Contains(rendered, "1 of 3 waves taken");
+        StringAssert.Contains(rendered, "1 wave so far");
 
         // What they built passed there: done, and the worktree and branches go the way a cycle's build does.
         git.Committed = [Folder(Merged) + "verify.md"];

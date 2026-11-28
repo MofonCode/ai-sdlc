@@ -545,7 +545,8 @@ the plan branches with `sdlc slices` is usually the quickest way.
 
 ## A run's pull request — the ways it is refused
 
-`wave/<id>` and `series/<id>` carry several cycles built one after another into one branch. Each cycle whose
+`wave/<id>` and `series/<id>` carry several cycles, each built on a branch of its own and merged into the run's (or,
+in a run built before 0.61, one after another on it). Each cycle whose
 folder the pull request changes gets the whole chain it would get alone, and one that fails refuses the run —
 the entries above say what each of those means. An abandoned cycle in it is admitted as a record. Three refusals
 are a run's own, and `sdlc verify-chain series/<id> --base <branch>` gives all three; `sdlc pr-ready` on the run's
@@ -560,17 +561,22 @@ carries the cycles it built.
 
 ### a named test that failed at the end of the run
 
-A test one of the run's plans names in its `## Proof` did not run and pass in the last cycle's recorded
-run — the cycle every other one was built before. A later cycle broke what an earlier one proved, and
-nothing verifies the earlier cycle again. The check names each test and the cycle whose plan named it.
+A test one of the run's plans names in its `## Proof` did not run and pass in the run that holds every cycle: the
+run's last merge evidence — the whole suite, run by the binary on the commit its last merge made (D-234) — or, for a
+run built one after another, the last cycle's recorded run. One cycle broke what another proved, and nothing
+verifies the other again. The check names each test, the cycle whose plan named it, and which run it read. Merge
+evidence that does not hold every cycle's recorded head is not read, so a run whose cycles were built side by side and
+that has none is refused as *not in one line*.
 
-**Next:** fix it on the run's branch, then record the last cycle's evidence again, so its run is the one
-that shows every named test passing.
+**Next:** fix it on the run's branch. For a run the binary merged, `sdlc wave run` or `sdlc series run` again
+merges and runs the suite afresh; for one built one after another, record the last cycle's evidence again, so its run
+is the one that shows every named test passing.
 
 ### code no verified cycle accounts for
 
 A file outside `.sdlc/` that the pull request changes is in no built cycle's recorded change, or changed after
-the last cycle's recorded head. A cycle that carries only its paperwork — an abandoned one, a plan nobody built —
+the last cycle's recorded head, or the last merge. A cycle that carries only its paperwork — a cycle the run took out
+among them — — an abandoned one, a plan nobody built —
 is read from its own folder, so without this a run could carry code nobody verified while every cycle in it
 passed. Two causes are common: a cycle whose code was committed and whose evidence was never recorded, and an
 abandoned or unbuilt cycle whose code was left on the branch. A run with no built cycle at all that changes code
@@ -583,49 +589,69 @@ cycle's head is recorded by recording the last cycle's evidence again on top of 
 
 ---
 
-## A series, and a run's own commands — the five ways they are refused
+## A wave, a series, and a run's own commands — the seven ways they are refused
 
-A series runs wave after wave into `series/<id>`, in a worktree of its own; `sdlc build --run` and
-`sdlc report --run` work on a run's branch, `wave/<id>` or `series/<id>`. Each refuses before it does anything.
+A wave carries its cycles to `wave/<id>`; a series starts waves one after another and merges each into `series/<id>`,
+in a worktree of its own (D-234). `sdlc wave run` works on a wave's branch, `sdlc report --run` on a run's branch,
+`wave/<id>` or `series/<id>`. Each refuses before it does anything.
 
-### fewer than one wave
+### a buffer below one
 
-`sdlc series start --waves <n>` was given a number below one. A series stops at its number of waves or an empty
-backlog, whichever comes first, and the number is the person's: an open-ended run is spend nobody chose. A
-`--wave-size` below one is refused the same way: a wave takes at least one item, and 3 when no size is named.
+`sdlc series start --buffer <n>` or `sdlc wave run --buffer <n>` was given a number below one, or no number. The
+cycle buffer is the most cycles a wave has in progress at once, planning or building, and a wave makes progress only
+with at least one (D-236). It is the one setting: a series takes on its frozen list and nothing more, so there is no
+number of waves and no wave size to give.
 
-**Next:** start it again with the number of waves it may run, and leave `--wave-size` out or give it a number.
+**Next:** give a number of at least one, or leave `--buffer` out for 2.
 
 ### not on a series' branch
 
-`sdlc series wave`, with or without `--done`, or `sdlc series status` with no id, ran somewhere other than
-`series/<id>`. A wave is judged against the series' branch and recorded in its record, which only its worktree
-carries.
+`sdlc series status` with no id ran somewhere other than `series/<id>`. A series' record is committed on its branch,
+which only its worktree carries.
 
-**Next:** run it in the worktree `sdlc series start` printed, or pass that path with `--solution`.
-
-### a series that has taken every wave
-
-`sdlc series wave` found the record's wave limit reached and its last wave built — recorded with `--done`, or with
-nothing left in it to start, plan or build. The series is finished. A last wave still open is handed back rather than
-refused (D-230).
-
-**Next:** open its pull request. What is ready next is a new series' to take.
-
-### no wave to record built
-
-`sdlc series wave --done` found a series that has taken no wave yet. It records the last wave built, and there is
-none.
-
-**Next:** `sdlc series wave` takes the first; record it built once it is.
+**Next:** run it in the worktree `sdlc series start` printed, pass that path with `--solution`, or name the series.
 
 ### not on a run's branch
 
-`sdlc build --run` or `sdlc report --run` ran somewhere other than `wave/<id>` or `series/<id>`. A run builds, and
-reports on, the cycles its own branch carries.
+`sdlc wave run` ran somewhere other than `wave/<id>`, or `sdlc report --run` somewhere other than `wave/<id>` or
+`series/<id>`. A wave runs, and a run reports on, the cycles its own branch carries; a series' waves are started by
+`sdlc series run`, never by `sdlc wave run` in the series' worktree. `sdlc build --run` is retired: it answers with
+a pointer to `sdlc wave run` and does nothing (D-234).
 
-**Next:** run it in the run's worktree, or pass it with `--solution`; for one cycle, `sdlc build <id>` or
-`sdlc report <id>`.
+**Next:** open the wave with `sdlc branch <sandbox id> wave` and run it in that worktree, or pass it with
+`--solution`; on `series/<id>`, `sdlc series run`; for one cycle, `sdlc build <id>` or `sdlc report <id>`.
+
+### a cycle a wave cannot park
+
+`sdlc wave defer` was given a cycle with no plan on this branch, a cycle parked already, a name for the blocker that
+is not a slug, or a slug a successor already has. A blocker a wave finds is written as a successor that blocks the
+cycle and the cycle is parked on it (D-235), so the cycle needs a plan to keep, must not already be waiting, and the
+blocker needs a name of its own.
+
+**Next:** defer only a cycle the wave planned and that is not parked, under a slug no successor uses.
+
+### a second blocker for one cycle
+
+`sdlc wave defer` found a blocker a wave wrote for this cycle already. A cycle gets one blocker found for it
+unattended; a second means what it needs was not understood the first time, which is a person's to look at (D-235).
+
+**Next:** nothing in the wave: the cycle is taken out with what it needs as the reason, and a person reads the report.
+
+### a test that does not come and go
+
+`sdlc wave defer --test <name> --results <file>` found the test did not fail in the run `--results` names, or no
+cycle's recorded run shows it passing. A blocker for a test that comes and goes is written only on that evidence:
+one run failing, another passing (D-232). A test that never passed is failing outright, which is the cycle's to fix.
+
+**Next:** pass the results file the build handed back, as it was written; a test failing outright goes back to the
+cycle, which is taken out if it cannot fix it.
+
+### a wave with no record
+
+`sdlc wave status` ran outside a wave's worktree with no id, or named a wave that has not run yet. A wave's record is
+written when `sdlc wave run` takes its items.
+
+**Next:** run it in the wave's worktree, or name the wave; a wave not yet run has nothing to show.
 
 ---
 

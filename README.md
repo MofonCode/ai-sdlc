@@ -5,7 +5,7 @@
 [![ci](https://img.shields.io/github/actions/workflow/status/MofonCode/ai-sdlc/ci.yml?branch=main&label=ci)](https://github.com/MofonCode/ai-sdlc/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/MofonCode/ai-sdlc)](LICENSE)
 
-**Version 0.60** · .NET 10 · [changelog](CHANGELOG.md)
+**Version 0.61** · .NET 10 · [changelog](CHANGELOG.md)
 
 **ai-sdlc holds an AI coding agent, and the people directing it, to what was written down.**
 
@@ -322,7 +322,7 @@ sdlc constraints
 ```
 
 It should print the nineteen global constraints in force and say it read them from
-`global  embedded in sdlc 0.60.x`. **Use this rather than `sdlc help` as the smoke test** — `help` and
+`global  embedded in sdlc 0.61.x`. **Use this rather than `sdlc help` as the smoke test** — `help` and
 `version` are the only commands that need nothing from the installation, so they are the two that cannot
 tell you whether it worked. Then `claude plugin details sdlc@ai-sdlc` should say `Skills (30)` and
 `Hooks (3)`: **a hook count below three is a failed install**, not a detail, because the deterministic layer
@@ -412,11 +412,11 @@ refusal with its remedy.
 | [`docs/cheat-sheet.md`](docs/cheat-sheet.md) | **the cheat sheet** — one cycle, one line per step |
 | [`docs/reference/README.md`](docs/reference/README.md) | **the reference** — every command, skill, refusal and piece of data, one line each |
 | [`docs/reference/commands.md`](docs/reference/commands.md) | every command, on one screen |
-| [`docs/reference/skills.md`](docs/reference/skills.md) | the thirty skills, one line each |
+| [`docs/reference/skills.md`](docs/reference/skills.md) | the thirty-one skills, one line each |
 | [`docs/reference/refusals.md`](docs/reference/refusals.md) | every refusal, one line each |
 | [`docs/reference/data-views.md`](docs/reference/data-views.md) | **data views** — every piece of data, where it lives, and the command that shows it |
 | [`docs/samples/rolling-a-die.md`](docs/samples/rolling-a-die.md) | **the whole walk with one solution in it** — a d6 rolled from a page, every command, in a repository with no remote |
-| [`skills/README.md`](skills/README.md) | the thirty skills as a reference: syntax, parameters, output, refusals and remarks for each |
+| [`skills/README.md`](skills/README.md) | the thirty-one skills as a reference: syntax, parameters, output, refusals and remarks for each |
 | `sdlc constraints` | the rules in force, all tiers resolved. Run it rather than reading a copy of them |
 
 One more worth knowing about. `.sdlc/README.md`, written into your repository by `sdlc init`, is the whole flow on one page that
@@ -481,7 +481,7 @@ fixtures, and nothing live. What each release changed is in the [changelog](CHAN
 | **Steering before the spec, and reslicing** | the suite | either done for real |
 | **Slicing and successors** | the suite | a slicing accepted, composed and merged; a successor started the morning it came ready. Readiness is read from the working copy and the integration branch, so a successor started in another worktree reads `ready` until its plan merges |
 | **Parking, the backlog, `/sdlc:wave` and `/sdlc:series`** | the suite | a parked plan meeting the code it waited for; a piece of work carried wave by wave; a wave or a series built into one pull request; a series run unattended end to end |
-| **A series fixing a test that comes and goes** | the suite | a series under `approval: none` adding its own fix, building it first and building what it held again; a reviewer reading its *Added by the series* section |
+| **Three levels: waves carrying their own cycles, series carrying waves; a blocker found mid-wave; a tightened check accepted** | the suite: real git merging cycles built side by side, undoing a red or conflicting merge, a wave closing on a blocker it found and releasing the rest, a series run against a stand-in wave, the pick rule, and a tightened check accepted through the approval ledger | a real wave building two cycles at once; a real series of a blocker wave then a work wave; a blocker written and built first; a reviewer reading *Blockers found* and *Taken out*; `sdlc factory run` against a real pipeline |
 | **One report per run, and a run checked as a whole** | the suite: `sdlc report --run` rendered for a wave and a series, and the run's pull-request check refusing a named test a later cycle broke | a reviewer accepting or rejecting a wave or a series from its report; a rejected series abandoned in one step and harvested |
 | **Harvesting, areas and closing** | the suite, and one solution's history for reading a cycle's record (as mining) | a harvest one aspect at a time, a closed cycle or a harvest ledger in any solution; the notes for the framework and their export, and any export read across solutions; a suggestions sitting answered with *covered* and handed back by theme through `sdlc harvest summary` |
 | **Amending a plan after admission** | the suite | an amended plan through a real pull request |

@@ -128,7 +128,7 @@ internal static class Usage
             branch <id> wave         Print the git command that opens wave/<id> from the sandbox
                                      sandbox/<id> -- named by its first cycle -- in a worktree
                                      beside the repository, or on wave/<id> when it exists. Where
-                                     the wave is built: 'sdlc build --run' there.
+                                     the wave runs: 'sdlc wave run' there.
             build [<id>]             Build it (D-178, D-184, D-187): commits the approval a person
                                      placed in the sandbox if it is uncommitted, admits the plan
                                      when it is only in a sandbox, opens the build's worktree beside
@@ -148,61 +148,73 @@ internal static class Usage
                                      in a sandbox is queued only when named. Refuses when the
                                      build's process cannot start, or ends without a report. The
                                      one stage this binary runs rather than names a skill for.
-            build --run              On a run's branch, wave/<id> or series/<id>: start the build's
-                                     own process there, running /sdlc:build --run --unattended,
-                                     which builds every cycle the branch carries, one after
-                                     another, into it -- no branch or worktree of a cycle's own --
-                                     and opens the run's one pull request. Refused on any other
-                                     branch. --solution names the run's worktree.
-            series start --waves <n> [--wave-size <n>]
+            wave run [--buffer <n>] [--no-pr]
+                                     On wave/<id>: run the wave to its end. With no record yet it
+                                     takes its items -- the cycles it carries ready to build, or
+                                     from the backlog the ready blockers, else everything ready --
+                                     and records them in .sdlc/waves/<id>/wave.json. Each item is
+                                     planned if it needs it (approval: none), then built on its own
+                                     branch in a process of its own, at most --buffer in progress
+                                     at once (2 unless the record says), never two whose plans
+                                     declare the same file. Each that passes is merged into the
+                                     wave, one at a time under a lock, with the whole suite run on
+                                     the result; a merge that conflicts or fails is undone. A cycle
+                                     that stops is judged once under approval: none -- a blocker it
+                                     needs written and the cycle parked, then nothing more starts,
+                                     what runs finishes and the wave closes -- or taken out, its
+                                     branch pushed. Then, unless --no-pr, the wave's one pull
+                                     request. Refused off a wave's branch. --solution names its
+                                     worktree.
+            wave defer <cycle> --needs <slug> --what <line> --why <reason> [--test <name> --results <file>]
+                                     Write a blocker a wave found as a successor that blocks the
+                                     cycle, waiting on nothing, and park the cycle on it. For a test
+                                     that comes and goes, --test and --results are checked first:
+                                     the run shows it failing, a recorded run shows it passing.
+                                     Refuses a cycle with no plan, one parked already, a slug taken,
+                                     and a cycle that had a blocker found once already. Commits
+                                     nothing.
+            wave status [<id>]       The wave's kind, each item and where it stands, the blockers
+                                     it found, what it took out and why, what it released and what
+                                     needs a person.
+            series start [--buffer <n>]
                                      Start a series: series/<id> from the integration branch, in
                                      a worktree beside the repository, its record committed there
-                                     at .sdlc/series/<id>/series.json with the wave limit, how many
-                                     items a wave may take (3 unless --wave-size says), the
-                                     approval setting, and its list: everything it may take,
-                                     worked out from the backlog against its branch, in the waves
-                                     it is forecast to take them in, leaving out what its waves
-                                     cannot hold and what waits on work it does not carry. Prints
-                                     the worktree's path alone; what it will do, its list and the
-                                     next command go to standard error. Under approval: required
-                                     it builds only approved cycles. Refuses fewer than one wave,
-                                     or a wave size below one.
-            series wave [--done]     On series/<id>: record the next wave and print one line per
-                                     item with what starts it -- what on its list is ready, at
-                                     most the series' wave size, parked cycles first, saying how
-                                     many more wait, and any cycle its planning parked once it is
-                                     ready again. Under approval: none, successors and parked
-                                     cycles; under approval: required, approved cycles nothing
-                                     has built that no earlier wave took. A wave not recorded
-                                     built with an item still to start, plan or build -- the
-                                     series stopped partway through it -- is handed back
-                                     instead, each item with what is left of it. --done records
-                                     the last wave built, and refuses while a fix it added is
-                                     still to build. Refuses once every wave is taken and
-                                     built; takes nothing once its list is taken or nothing on it
-                                     is ready. Commits nothing.
-            series fix --test <name> --results <file> --holds <ids>
-                                     On series/<id>, under approval: none, while a wave is open:
-                                     a test that failed in the run --results names and passed in
-                                     a cycle's recorded evidence here comes and goes, so write its
-                                     fix as a successor, put it first in the wave and on the list,
-                                     keep the failing results in the series' folder, and hold the
-                                     cycles --holds names, the one whose run failed first, until
-                                     the fix passes. Refuses a second fix in one wave, a second
-                                     for one test, a test that did not fail or never passed, and
-                                     approval: required. Commits nothing.
+                                     at .sdlc/series/<id>/series.json with the cycle buffer it hands
+                                     each wave (2 unless --buffer says), the approval setting, and
+                                     its list: everything it may take, worked out from the backlog
+                                     against its branch, forecast in the waves what waits on what
+                                     puts it in, leaving out what waits on work it does not carry.
+                                     The list is all it takes on. Prints the worktree's path alone;
+                                     what it will do, its list and the next command go to standard
+                                     error. Under approval: required it builds only approved
+                                     cycles. Refuses a buffer below one.
             series status [<id>]     The series' list and where each item on it was taken, its
-                                     waves, each item's cycle, where it stands -- planned, built:
-                                     pass, blocked, escalated, parked, abandoned -- and which of
-                                     its steps its own files show done, each fix the series added
-                                     to itself, and the backlog judged against the series branch.
-            series run [<id>]        Start the series' own process in its worktree, running
-                                     /sdlc:series <id> --unattended, its tools named as a build's
-                                     are, never with permission checks off. --solution names the
-                                     worktree 'series start' printed. The factory runs this.
+                                     waves and each one's kind, each item's cycle and where it
+                                     stands, which of its steps its own files show done, and each
+                                     wave's blockers found, cycles taken out, items released and
+                                     items needing a person; then the backlog judged against the
+                                     series branch.
+            series run [<id>]        Run the series to its end from its worktree: start a wave from
+                                     the series' latest, handing it the list; when it closes, merge
+                                     it into series/<id> -- reusing the wave's last test run when
+                                     the series did not move, else testing the merge -- copy what it
+                                     carried into the record and push; and start the next, until a
+                                     wave takes nothing. Then take in the integration branch if it
+                                     moved, tested the same way, and start /sdlc:pr --run. Exits
+                                     non-zero when it stops before its pull request. --solution
+                                     names the worktree 'series start' printed. The factory runs
+                                     this.
+            factory run [--buffer <n>] [--pipeline <name>]
+                                     Start the factory on the recorded platform, through its own
+                                     CLI signed in as you: 'gh workflow run sdlc-factory.yml' on
+                                     GitHub, 'az pipelines run --name sdlc-factory' on Azure
+                                     DevOps (--pipeline names another), on the integration
+                                     branch, with the cycle buffer its series hands each wave (2
+                                     unless --buffer says). Prints the command, then runs it.
+                                     Refuses on a local solution or with no pipeline written.
             factory                  Write the factory's pipeline for the recorded platform: a run
                                      a person starts, never a schedule, of one series from the
-                                     integration branch -- 'series start' with the number of waves
+                                     integration branch -- 'series start' with the cycle buffer
                                      asked for as its input, then 'series run' in its worktree --
                                      one run at a time, six hours at most, proving the hooks
                                      refuse before it builds, and publishing the sitrep. It never

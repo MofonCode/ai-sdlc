@@ -61,7 +61,8 @@ public static class ApprovalText
     /// person does when they are least inclined to look a format up, and giving help to the easy case
     /// while withholding it from the hard one is the asymmetry people resent.
     /// </param>
-    public sealed record Query(CycleId Id, string By, GateDecision Decision = GateDecision.Approved)
+    /// <param name="Checks">For <see cref="GateDecision.AcceptedChecks"/>, each check to accept, by name (D-237).</param>
+    public sealed record Query(CycleId Id, string By, GateDecision Decision = GateDecision.Approved, IReadOnlyList<string>? Checks = null)
         : IRequest<Response>;
 
     /// <summary>The label a plan's list of the choices it makes opens with.</summary>
@@ -217,7 +218,17 @@ public static class ApprovalText
             }
 
             DateTimeOffset now = clock.GetUtcNow();
-            string entry = Entry(status, request.By, request.Decision, now);
+
+            // Accepting a check a newer release changed decides nothing about the cycle: it names the checks and why,
+            // and the approval that stands stays in force (D-237).
+            if (request.Decision == GateDecision.AcceptedChecks && request.Checks is not { Count: > 0 })
+            {
+                return Refuse(status, "Name each check to accept, as the pull-request check printed it: 'sdlc draft approval <id> --accept-check \"<check>\"'.", request.Decision);
+            }
+
+            string entry = request.Decision == GateDecision.AcceptedChecks
+                ? Accepting(request.By, now, request.Checks!)
+                : Entry(status, request.By, request.Decision, now);
 
             if (request.Decision == GateDecision.Reopened && deviations.Current.Count > 0)
             {
@@ -288,6 +299,25 @@ public static class ApprovalText
                 entry.AppendLine("        note: \"taken into the reopen\"");
             }
 
+            return entry.ToString();
+        }
+
+        /// <summary>An entry accepting checks a newer release changed after the cycle passed, its reason left for the person.</summary>
+        private static string Accepting(string by, DateTimeOffset at, IReadOnlyList<string> checks)
+        {
+            StringBuilder entry = new();
+
+            entry.AppendLine(CultureInfo.InvariantCulture, $"  - decision: {ApprovalLedger.NameOf(GateDecision.AcceptedChecks)}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"    by: {by}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"    at: {at:yyyy-MM-ddTHH:mm:ssZ}");
+            entry.AppendLine("    checks:");
+
+            foreach (string check in checks)
+            {
+                entry.AppendLine(CultureInfo.InvariantCulture, $"      - {Quoted(check)}");
+            }
+
+            entry.AppendLine("    reason: \"<why this cycle stands as it was judged: what the check now asks, and why it need not be rebuilt for it>\"");
             return entry.ToString();
         }
 

@@ -1,0 +1,75 @@
+using System.Globalization;
+using System.Text;
+using Sdlc.Core.Series;
+using Sdlc.Core.Successors;
+
+namespace Sdlc.Core.Runs;
+
+/// <summary>
+/// A wave as a person reads it: what it took, where each item stands, and what it found, took out, released or could not
+/// plan. The same however the wave was run (D-234).
+/// </summary>
+public static class WaveReport
+{
+    /// <summary>The wave, from its record and its branch.</summary>
+    /// <param name="record">Its record.</param>
+    /// <param name="root">Its working copy.</param>
+    /// <param name="cancellationToken">The token.</param>
+    /// <returns>The text, ending in a newline.</returns>
+    public static async Task<string> Render(WaveRecord record, string root, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        Dictionary<string, IReadOnlyList<Cycles.CycleId>> started = await ReadSuccessors.Starts(root, cancellationToken).ConfigureAwait(false);
+        StringBuilder text = new();
+        string kind = record.Kind switch
+        {
+            WaveKind.Blocker => "a blocker wave: only what something else waits on",
+            WaveKind.Given => "a planned wave: the cycles a person planned for it",
+            _ => "a work wave: everything ready, nothing waiting on it",
+        };
+
+        text.AppendLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Wave {record.Id}, {kind}; at most {record.Buffer} cycle{(record.Buffer == 1 ? string.Empty : "s")} in progress at once; {(record.Closed is { } at ? $"closed {at:yyyy-MM-dd HH:mm} UTC" : "running, or stopped partway")}."));
+
+        if (record.Items.Count == 0)
+        {
+            text.AppendLine("It took nothing: nothing in its pool was ready.");
+            return text.ToString();
+        }
+
+        text.AppendLine();
+
+        foreach (SeriesItem item in record.Items)
+        {
+            SeriesItem resolved = item.Cycle is null && item.Kind == SeriesItemKind.Successor && started.TryGetValue(item.Ref, out IReadOnlyList<Cycles.CycleId>? cycles) && cycles.Count > 0
+                ? item with { Cycle = cycles.Order().Last().ToString() }
+                : item;
+            string cycle = resolved.Cycle is { } id && resolved.Kind == SeriesItemKind.Successor ? ", cycle " + id : string.Empty;
+            text.AppendLine("  " + SeriesScope.Named(resolved.Kind, resolved.Ref) + cycle + " -- " + RunWave.StateOf(record, resolved, root));
+        }
+
+        foreach (Opened blocker in record.Opened)
+        {
+            text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Found a blocker: successor:{blocker.Successor}, which {blocker.For} is parked on; a wave of its own takes it first (D-235)."));
+        }
+
+        foreach (TakenOut cycle in record.TakenOut)
+        {
+            text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Taken out: {cycle.Cycle} -- {cycle.Reason} Branch: {cycle.Branch}{(cycle.Pushed ? ", pushed" : ", on this machine only")}."));
+        }
+
+        foreach (Stopped stopped in record.Stopped)
+        {
+            text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Needs a person: {stopped.Item} -- {stopped.Reason}"));
+        }
+
+        if (record.Released.Count > 0)
+        {
+            text.AppendLine("Released, never started, for a later wave: " + string.Join(", ", record.Released) + ".");
+        }
+
+        return text.ToString();
+    }
+}

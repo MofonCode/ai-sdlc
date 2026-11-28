@@ -337,10 +337,10 @@ public sealed class HarvestTests
         CycleWorkspace.WriteRaw(
             workspace.Cycle.PathOf(ArtifactKind.Intent),
             (await File.ReadAllTextAsync(workspace.Cycle.PathOf(ArtifactKind.Intent))).Replace("cycle: " + id, "cycle: " + id + "\nlead: successor:totals", StringComparison.Ordinal));
-        Sdlc.Core.Series.SeriesRecord done = Sdlc.Core.Series.SeriesRecord.Start("20261121_0930_15", now, 1, Sdlc.Core.Solutions.ApprovalRequirement.None)
-            .WithWave(now, [new Sdlc.Core.Series.SeriesItem(Sdlc.Core.Series.SeriesItemKind.Successor, "totals", null)]);
-        Sdlc.Core.Series.SeriesRecord open = Sdlc.Core.Series.SeriesRecord.Start("20261121_0930_16", now, 1, Sdlc.Core.Solutions.ApprovalRequirement.None)
-            .WithWave(now, [new Sdlc.Core.Series.SeriesItem(Sdlc.Core.Series.SeriesItemKind.Parked, id, id), new Sdlc.Core.Series.SeriesItem(Sdlc.Core.Series.SeriesItemKind.Parked, "20991231_0000_00", "20991231_0000_00")]);
+        Sdlc.Core.Series.SeriesRecord done = Sdlc.Core.Series.SeriesRecord.Start("20261121_0930_15", now, Sdlc.Core.Solutions.ApprovalRequirement.None)
+            .Carrying(now, [new Sdlc.Core.Series.SeriesItem(Sdlc.Core.Series.SeriesItemKind.Successor, "totals", null)]);
+        Sdlc.Core.Series.SeriesRecord open = Sdlc.Core.Series.SeriesRecord.Start("20261121_0930_16", now, Sdlc.Core.Solutions.ApprovalRequirement.None)
+            .Carrying(now, [new Sdlc.Core.Series.SeriesItem(Sdlc.Core.Series.SeriesItemKind.Parked, id, id), new Sdlc.Core.Series.SeriesItem(Sdlc.Core.Series.SeriesItemKind.Parked, "20991231_0000_00", "20991231_0000_00")]);
         CycleWorkspace.WriteRaw(Sdlc.Core.Series.SeriesRecord.PathIn(workspace.Root, done.Id), done.Write());
         CycleWorkspace.WriteRaw(Sdlc.Core.Series.SeriesRecord.PathIn(workspace.Root, open.Id), open.Write());
 

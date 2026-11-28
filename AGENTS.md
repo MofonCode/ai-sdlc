@@ -32,7 +32,7 @@ the cheapest way to discover that what you were about to add already lives somew
 
 | Index | Describes |
 |---|---|
-| [`skills/README.md`](skills/README.md) | the thirty skills as a reference: syntax, parameters, output, refusals and remarks for each |
+| [`skills/README.md`](skills/README.md) | the thirty-one skills as a reference: syntax, parameters, output, refusals and remarks for each |
 | [`docs/README.md`](docs/README.md) | the components: every concept the framework names, defined once. Start here when a term is unfamiliar |
 | [`docs/guides/README.md`](docs/guides/README.md) | the guides, one task each: what each covers, when to read it, what it leaves to another |
 | [`docs/mechanisms/README.md`](docs/mechanisms/README.md) | the mechanisms, one page each: how it works and why, for a person using it rather than doing a task |
@@ -267,6 +267,7 @@ a follow-up is a thing somebody has to remember, and the document is wrong in th
 | changes a command's behaviour or options | `src/Sdlc.Cli/Usage.cs`, which is what `sdlc help` prints, and [`docs/reference/commands.md`](docs/reference/commands.md) |
 | adds, moves or removes data the framework keeps — a file under `.sdlc/`, a ledger — or changes which command shows it | [`docs/reference/data-views.md`](docs/reference/data-views.md), one row each: where it lives, the command that shows it, who writes it. The suite holds its commands to the binary and its rows to the files only a person writes |
 | changes what a correct install produces — a hook, a skill count, a version, either plugin manifest | [`docs/guides/installing-the-plugin.md`](docs/guides/installing-the-plugin.md), **including the table at the top**, and the Getting started steps in [`README.md`](README.md) |
+| adds a pull-request check, or makes one refuse something it passed before | an entry in `src/Sdlc.Core/Chain/CheckChanges.cs` naming the check as it reports itself and the release line it ships in, so a cycle judged under an older release is told so and a person may accept it rather than rebuild (D-237) |
 | adds, removes or reworks a refusal | [`docs/guides/handling-refusals.md`](docs/guides/handling-refusals.md), and its row in [`docs/reference/refusals.md`](docs/reference/refusals.md), which the suite holds against the guide's entries |
 | changes how a blocking finding or a blocked verification is answered — the loops, refine, remediate, escalation | [`docs/guides/handling-blockers.md`](docs/guides/handling-blockers.md) |
 | changes the flow a person walks through | [`docs/guides/adopting-the-framework.md`](docs/guides/adopting-the-framework.md) for adoption, [`docs/guides/running-a-cycle.md`](docs/guides/running-a-cycle.md) for a cycle, [`docs/samples/rolling-a-die.md`](docs/samples/rolling-a-die.md) where the sample walks it, and [`docs/cheat-sheet.md`](docs/cheat-sheet.md) when a step of the cycle is added, removed or reordered |

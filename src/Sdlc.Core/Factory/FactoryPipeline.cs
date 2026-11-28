@@ -46,9 +46,9 @@ public static class FactoryPipeline
                 "# cycle, and watch it.",
                 "#",
                 "# The factory (CONCEPT.md section 10.5, D-84, D-143). A person starts it, from the Actions tab or with",
-                $"# 'gh workflow run sdlc-factory.yml'. It runs one series from {integrationBranch}: wave after wave, up to",
-                "# the number of waves asked for, each cycle built and verified into series/<id>, ending in one pull",
-                "# request. Under approval: required it builds only approved cycles; under approval: none it plans the",
+                $"# 'gh workflow run sdlc-factory.yml'. It runs one series from {integrationBranch}: wave after wave, until",
+                "# nothing on its list can be worked unattended, each cycle built and verified into series/<id>, ending in",
+                "# one pull request. Under approval: required it builds only approved cycles; under approval: none it plans the",
                 "# ready successors too. It merges nothing: a person reviews and merges the pull request, starting from",
                 "# the sitrep this run publishes, and starts it again for what that merge made ready.",
                 "#",
@@ -66,10 +66,10 @@ public static class FactoryPipeline
                 "on:",
                 "  workflow_dispatch:",
                 "    inputs:",
-                "      waves:",
-                "        description: How many waves the series may run. It stops sooner when nothing is ready.",
+                "      buffer:",
+                "        description: How many cycles each wave may have in progress at once.",
                 "        required: false",
-                "        default: '1'",
+                "        default: '2'",
                 string.Empty,
                 "# One run at a time. A second waits rather than picking the same cycles.",
                 "concurrency:",
@@ -116,7 +116,7 @@ public static class FactoryPipeline
                 "          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}",
                 "          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}",
                 "          GH_TOKEN: ${{ secrets.SDLC_FACTORY_TOKEN }}",
-                "          WAVES: ${{ inputs.waves }}",
+                "          BUFFER: ${{ inputs.buffer }}",
                 "        run: |",
                 .. Credential("          ", check: false),
                 .. Series("          "),
@@ -138,8 +138,8 @@ public static class FactoryPipeline
                 "# against one throwaway approved cycle, and watch it.",
                 "#",
                 "# The factory (CONCEPT.md section 10.5, D-84, D-143). A person starts it, from Pipelines > Run pipeline",
-                $"# or with 'az pipelines run'. It runs one series from {integrationBranch}: wave after wave, up to the",
-                "# number of waves asked for, each cycle built and verified into series/<id>, ending in one pull request.",
+                $"# or with 'az pipelines run'. It runs one series from {integrationBranch}: wave after wave, until nothing on",
+                "# its list can be worked unattended, each cycle built and verified into series/<id>, ending in one pull request.",
                 "# Under approval: required it builds only approved cycles; under approval: none it plans the ready",
                 "# successors too. It merges nothing: a person reviews and merges the pull request, starting from the",
                 "# sitrep this run publishes, and starts it again for what that merge made ready.",
@@ -159,10 +159,10 @@ public static class FactoryPipeline
                 "pr: none",
                 string.Empty,
                 "parameters:",
-                "  - name: waves",
-                "    displayName: How many waves the series may run. It stops sooner when nothing is ready.",
+                "  - name: buffer",
+                "    displayName: How many cycles each wave may have in progress at once.",
                 "    type: number",
-                "    default: 1",
+                "    default: 2",
                 string.Empty,
                 "lockBehavior: sequential",
                 string.Empty,
@@ -214,7 +214,7 @@ public static class FactoryPipeline
                 "                ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)",
                 "                CLAUDE_CODE_OAUTH_TOKEN: $(CLAUDE_CODE_OAUTH_TOKEN)",
                 "                AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)",
-                "                WAVES: ${{ parameters.waves }}",
+                "                BUFFER: ${{ parameters.buffer }}",
                 string.Empty,
                 "            # The morning starts from this page, whatever the run above did.",
                 "            - script: |",
@@ -230,22 +230,23 @@ public static class FactoryPipeline
     };
 
     /// <summary>
-    /// The lines that start the series: the number of waves a person asked for, checked; the series' branch and
-    /// worktree opened from the integration branch; and its own process started there.
+    /// The lines that start the series: the cycle buffer a person asked for, checked; the series' branch and worktree
+    /// opened from the integration branch; and its waves run there (D-234, D-236).
     /// </summary>
     /// <remarks>
-    /// <para><strong>The binary reads the number before anything starts.</strong> It is text typed into a form, so it
-    /// is refused here unless it is a whole number, and <c>sdlc series start</c> refuses one below one.</para>
+    /// <para><strong>The number is read before anything starts.</strong> It is text typed into a form, so it is refused
+    /// here unless it is a whole number, and <c>sdlc series start</c> refuses one below one. What the series takes on is
+    /// its list, printed when it starts: there is no number of waves to ask for.</para>
     /// <para><strong>The worktree is the one line <c>sdlc series start</c> prints on standard output</strong>, so the
     /// step hands it to <c>sdlc series run --solution</c> without parsing anything. The series' process is started
     /// as a build's is: headless, its tools named, never with the permission checks off (D-183, D-202).</para>
     /// </remarks>
     private static IEnumerable<string> Series(string indent)
     {
-        yield return indent + "# The number of waves asked for: refused here, before anything starts, unless it is a whole number.";
-        yield return indent + "WAVES=\"$(printf '%s' \"${WAVES:-1}\" | tr -d '[:space:]')\"";
-        yield return indent + "case \"$WAVES\" in ''|*[!0-9]*) echo \"waves is a whole number of waves, 1 or more: '$WAVES' is not.\"; exit 1 ;; esac";
-        yield return indent + "series=\"$(sdlc series start --waves \"$WAVES\")\" || exit 1";
+        yield return indent + "# The cycle buffer asked for: refused here, before anything starts, unless it is a whole number.";
+        yield return indent + "BUFFER=\"$(printf '%s' \"${BUFFER:-2}\" | tr -d '[:space:]')\"";
+        yield return indent + "case \"$BUFFER\" in ''|*[!0-9]*) echo \"buffer is a whole number of cycles, 1 or more: '$BUFFER' is not.\"; exit 1 ;; esac";
+        yield return indent + "series=\"$(sdlc series start --buffer \"$BUFFER\")\" || exit 1";
         yield return indent + "sdlc series run --solution \"$series\"";
     }
 

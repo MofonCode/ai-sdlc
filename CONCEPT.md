@@ -1868,40 +1868,52 @@ this one. A series has run in the suite and nowhere else yet.
 
 ### 10.6 Runs: a cycle, a wave, a series
 
-**Three sizes of run, one playbook each, each ending in one pull request** (D-205):
+**Three levels, each doing one job, each ending in one pull request when it stands at the top** (D-205, D-234):
 
-| Run | What it builds | Branch | Allowed |
+| Level | Carries | Branch | Allowed |
 |---|---|---|---|
-| a cycle — `/sdlc:build` | one cycle | `cycle/<id>/build-unattended` | always |
-| a wave — `/sdlc:wave` | every item ready now, planned with the person in one sandbox | `wave/<id>`, opened from the sandbox | always; under `approval: required` it stops at the approvals first |
-| a series — `/sdlc:series` | wave after wave, until its limit or an empty backlog | `series/<id>`, one worktree | always; under `approval: none` it plans and builds asking nobody, under `approval: required` it builds approved cycles in wave order |
+| a cycle — `/sdlc:build` | one intent, to a verdict | `cycle/<id>/build-unattended` | always |
+| a wave — `/sdlc:wave`, `sdlc wave run` | a set of independent cycles: planned, built side by side, merged | `wave/<id>`; each cycle on its own branch, merged into it | always; under `approval: required` it builds only approved cycles |
+| a series — `/sdlc:series`, `sdlc series run` | waves in order, a later one free to depend on an earlier one | `series/<id>`; each wave on its own branch, merged into it | always; under `approval: none` it plans and builds asking nobody, under `approval: required` it builds approved cycles |
 
-**A run builds its cycles one after another into its own branch**, through `sdlc build --run`, each implemented,
-verified and remediated as a cycle alone is, each keeping its own folder, rounds, verification and commits. A run is
-a grouping, never a merged record, which is what keeps every cycle in it harvestable. **A cycle's evidence is measured
-from the recorded head of the cycle before it** on the same branch, so it is neither credited nor blamed for an
-earlier cycle's change; a cycle recorded again keeps the base it was first measured from, and when the run merged
-the integration branch after that base, the change is measured from the base with the merge taken in (D-206).
-**Every change a run's pull request makes outside `.sdlc/` belongs to a verified cycle**: it is in some built cycle's
-recorded change, and nothing changed after the last cycle's head but what a merge of the integration branch brought.
-**A blocked verification stops only that cycle and the cycles that depend on it**; its siblings carry on.
+**A wave carries its own cycles, the same however it is run** (D-234). It takes its items -- a list a person gives it,
+or, from its pool, the ready **blockers** when there are any and everything ready when there are none -- so **a wave
+holds nothing that depends on anything else in it** (D-236). It plans each item that needs it and builds each cycle in a
+process and a worktree of its own, at most its **cycle buffer** in progress at once -- 2 unless a person says -- never
+two whose plans declare the same file; each is implemented, verified and remediated as a cycle alone is, each keeping
+its own folder, rounds, verification and commits. A run is a grouping, never a merged record, which is what keeps every
+cycle in it harvestable. **A cycle's evidence is measured from the commit its branch was taken from**, so it is
+neither credited nor blamed for another cycle's change (D-206). **The binary does every merge, one at a time**, under a
+lock every process on the machine shares, and **runs the whole suite on the merged result**: a merge that conflicts, or
+that the suite fails, is undone. The merge commit and that run are the run's **merge evidence**, kept in its folder, and
+the pull-request check reads it -- every test any built cycle's plan named must pass there. **Every change a run's pull
+request makes outside `.sdlc/` belongs to a verified cycle**: it is in some built cycle's recorded change, and nothing
+changed after the last merge but what a merge of the integration branch brought.
 
-**A series asks nobody.** It suggests each successor's intent and keeps it, leaving what it inferred marked
-`(inferred)` — the one place the schema allows a mark to stay — and plans each cycle with its full loop. **It stops
-at the number of waves a person set or an empty backlog**, whichever comes first: an open-ended run is spend nobody
-chose. **A wave takes a few items, never the whole backlog** — three unless the person names a wave size — and a
-series runs them one after another, never at once, so a usage limit reached mid-wave leaves the finished items
-finished (D-228). **It takes only from its list**: everything it may take, worked out from the backlog against its
-branch and frozen when it starts, printed in the waves it is forecast to take them in. Each wave takes from the list
-what is ready then; what it could not reach, or its waves could not hold, is left out and counted, and a cycle its
-planning parks stays on the list for a later wave to take back (D-231). **The one thing it adds is a fix**: a test that
-passed in one recorded run and failed in another stops every remaining build's evidence, so under `approval: none` the
-series writes the fix as a successor, puts it first in the wave and on the list, and holds what it stopped until it
-passes — one fix a wave, never two for one test — and its report says what it added and why (D-232). **A series that stops is continued, never restarted**: each wave is recorded built once every
-item in it has an outcome or has stopped, and a wave not recorded built is handed back, with what is left of each
-item, before the next is taken (D-230). Its record, `.sdlc/series/<id>/series.json`, is written only by the binary
-— `sdlc series start` and `sdlc series wave` — and says what each wave took and when each was recorded built;
-membership in a series lives there and nowhere else.
+**A wave sorts its trouble** (D-235). A cycle that turns out to wait on unmerged work is **parked**; one that needs work
+no cycle covers gets that work written as a successor that `blocks:` it, and is parked on it -- a test that comes and
+goes is one case of this, checked against the evidence first -- one new blocker per cycle, then a person. Either way
+**the wave closes**: it starts nothing more, finishes what is running, and **releases** what it never started, so the
+blocker gets a wave of its own straight away. A cycle that cannot be saved is **taken out** -- its verification stayed
+blocked, its merge conflicted, or the suite failed on the result -- never merged, its branch pushed; it is not abandoned,
+and a person starts a wave from it later. Its record, `.sdlc/waves/<id>/wave.json`, written only by the binary, holds
+what it took and how each item ended where git cannot say it, and is what it hands back to whoever started it.
+
+**A series carries waves and never reads a cycle** (D-234). It starts each wave from the series' latest, handing it
+its list as the pool; when the wave closes it merges it and tests the result -- when the series did not move, the tree
+the wave's last merge was tested on, whose run it keeps -- copies what the wave carried into its record, and starts the
+next, **until a wave finds nothing it can take**. **It asks nobody**: it suggests each successor's intent and keeps it,
+leaving what it inferred marked `(inferred)` -- the one place the schema allows a mark to stay -- and plans each cycle
+with its full loop. **It takes only from its list** (D-231): everything it may take, worked out from the backlog against
+its branch and frozen when it starts, printed with its size and the waves it is forecast in; there is no wave size and
+no wave limit, so the list is what a person agrees to (D-236). A blocker a wave writes joins the list, because a cycle
+on it waits on that blocker; nothing else does. **A run loses at most the step it was on**: each step is committed as
+it finishes, each wave pushed, a build starts at the step its cycle's status names, and a run that stops before its pull
+request says so, however its last process exited (D-233). **A run that stops is continued, never restarted**: running it
+again picks up the wave it stopped in (D-230). The series' record, `.sdlc/series/<id>/series.json`, is written only by
+the binary and says which waves it started and what each carried; membership in a series lives there and nowhere else.
+A check a newer release tightened, refusing a cycle that passed under an older one, is accepted by a person in the
+approval ledger rather than rebuilt for (D-237).
 
 **The series is the unit a person accepts or rejects**, at its one pull request, and the report names what depends
 on what so the cost of reverting part of it can be seen. A rejected series is abandoned in one step:
@@ -2558,8 +2570,9 @@ playbook's steps and its row agree both ways, that a single skill runs nothing, 
 | `spec` | single | derives testable criteria from the intent; writes `spec.md` and nothing else — D-188 |
 | `plan` | single | reads the spec and the existing code; writes `plan.md` and nothing else — D-188 |
 | `to-plan` | playbook | takes an intent to a plan — one cycle, or every one this branch carries: `steer` first when a person said what should change, the intent's loop if it is not clean, then `spec` and its loop, then `plan` and its loop, picking up where each stopped, and hands back once with the approvals drafted — D-142, D-158, D-186, D-188 |
-| `wave` | playbook | takes every backlog item ready now — successors started, parked cycles unparked and read again — plans them in one sandbox through the same steps, then builds every cycle of the wave on `wave/<id>` through `sdlc build --run`, into one pull request; under `approval: required` it stops at the approvals first, and a later run builds what was approved — D-147, D-205 |
-| `series` | playbook | wave after wave into one branch, `series/<id>`, until its wave limit or an empty backlog, asking nobody: `intent --unattended` for each successor, `to-plan --unattended`, `build --run --no-pr` for each wave, then `pr --run` once. Under `approval: required` it plans nothing and builds approved cycles in wave order. Started by `sdlc series run` in its own process; the factory runs only series — D-205, D-206, D-207 |
+| `wave` | playbook | takes every backlog item ready now — successors started, parked cycles unparked and read again — plans them in one sandbox through the same steps, then `sdlc wave run` builds them side by side, each on its own branch, merged into `wave/<id>` and into one pull request; under `approval: required` it stops at the approvals first. Unattended, in a process a wave starts, it plans one item (`intent`, `to-plan`) or judges one cycle that stopped and writes the blocker it needs — D-147, D-205, D-234, D-235 |
+| `series` | single | starts a series, or continues one that stopped, and hands back: `sdlc series start` freezes its list, `sdlc series run` starts each wave, merges what it carried, tests the result, and opens one pull request once a wave finds nothing left to take. It runs no skill: the waves do. The factory runs only series — D-205, D-231, D-234 |
+| `factory` | single | starts the factory -- a series on the platform's own pipeline -- through `sdlc factory run`, which works out the pipeline, its branch and its input and runs it through `gh` or `az` as the person — D-238 |
 | `steer` | single | writes a correction into the chain from an existing intent, editing each document it reaches; `to-plan` runs it and checks again from the highest document edited — §3.2, D-186 |
 | `interrogate` | single | judges one artifact against the constraints in force; writes a round; never edits |
 | `refine` | single | applies an artifact's findings to that artifact |
@@ -2617,8 +2630,9 @@ mechanical rather than promised.
 | `spec` | a clean intent | intent missing or not clean; a spec exists | `spec.md` |
 | `plan` | a clean spec | spec missing or not clean; a plan exists | `plan.md` |
 | `to-plan` | a cycle this branch carries with an intent, a plan not yet clean, and no standing approval | nothing; a cycle that cannot go on stops alone, and the rest carry on | what `spec` and `plan` write, per cycle, and an approval draft for each planned one |
-| `wave` | a backlog item ready now, or a sandbox holding an approved wave | nothing; with nothing ready it shows the backlog and stops | what `intent`, `spec` and `plan` write, per item; removes a parked file; through `sdlc build --run`, the wave's build and its one pull request |
-| `series` | a wave limit; unattended, the series' branch | `sdlc series start` refuses fewer than one wave; `sdlc series run` refuses off the series' branch | through `intent`, `to-plan`, `build` and `pr`, every wave's cycles and one pull request; the series' record, through `sdlc series wave` |
+| `wave` | a backlog item ready now, or a sandbox holding an approved wave; unattended, the wave's id and one item or one stopped cycle | nothing; with nothing ready it shows the backlog and stops | what `intent`, `spec` and `plan` write, per item; removes a parked file; through `sdlc wave run`, the wave's build, its record and its one pull request; unattended, a blocker through `sdlc wave defer` |
+| `series` | nothing, or a series that stopped | `sdlc series start` refuses a buffer below one; `sdlc series run` refuses off the series' branch | nothing itself: through `sdlc series run`, every wave and one pull request; the series' record |
+| `factory` | nothing | `sdlc factory run` refuses on a local solution and with no pipeline written | nothing: the pipeline runs on the platform |
 | `interrogate` | the artifact exists | it does not | a findings round |
 | `refine` | a round with open blockers | no blockers; cycle approved | that artifact only |
 | `steer` | an intent | a cut or a join, which is `intent --reslice`'s; approved without a reopen | intent, spec, plan — whichever exist |
@@ -2668,7 +2682,9 @@ they print verbatim.
 | `build [<id>]` | *build it*, the one stage the binary runs rather than names a skill for (D-187): commits the approval a person placed in the sandbox when it is uncommitted, admits the plan when it is only in a sandbox, opens the build's worktree beside the repository on `cycle/<id>/build-unattended`, starts the build's own process there — headless, its tools named, never with permission checks off, never marked as a reader — waits, and prints the report. With no id, every queued cycle in one process started from the checkout, each in a worktree of its own; a plan only in a sandbox is queued only when named. With `--run`, on a run's branch — `wave/<id>` or `series/<id>` — its process builds every cycle the branch carries into that branch, with no branch or worktree of a cycle's own, and opens the run's one pull request; refused anywhere else. Refuses when the build's process cannot start or ends without a report — D-178, D-183, D-184, D-187, D-205 |
 | `report <id>` | the report a build ends on and the pull request leads with: deviations, choices, what was changed at the person's request, and the verification's open suggestions as concerns, in markdown. Merging the pull request accepts it (D-181) |
 | `report --run` | on a run's branch, the one report the run ends on and its pull request leads with, never one per cycle: a section per wave of a series, a short entry per cycle the branch carries — its outcome and its own report's facts, and for a series every intent line marked `(inferred)` as confirmed by nobody — what stopped with the successors and parked cycles it held back, and every rule, decision and successor it names with its text. Keeps a copy under `.sdlc/reports/`; exits 1 when a cycle's deviations are unsound — D-207 |
-| `series start --waves <n> [--wave-size <n>]\|wave\|status [<id>]\|run [<id>]` | a series: wave after wave into one branch, `series/<id>`, ending in one pull request. `start` opens its worktree beside the repository from the integration branch and commits its record, `.sdlc/series/<id>/series.json`, with the wave limit, the wave size (3 unless named) and the approval setting, printing the worktree; `wave`, on the series' branch, records the next wave — at most the wave size of the successors and parked cycles ready against the branch under `approval: none`, of the approved cycles nothing has built under `approval: required`, parked or approved cycles first — with what starts each, refusing once the limit is reached and recording nothing when nothing is ready; `status` the waves, each item's cycle and where it stands, and the backlog judged against the branch; `run` starts the series' own process in its worktree, as `build` starts a build's — D-205, D-228 |
+| `series start [--buffer <n>]\|status [<id>]\|run [<id>]` | a series: waves in order into one branch, `series/<id>`, ending in one pull request. `start` opens its worktree beside the repository from the integration branch and commits its record, `.sdlc/series/<id>/series.json`, with the cycle buffer it hands each wave and its frozen list, printing the worktree; `status` its waves, each item and where it stands, and the backlog judged against the branch; `run` starts each wave, merges and tests it, until one takes nothing, then the pull request — D-205, D-234, D-236 |
+| `wave run [--buffer <n>] [--no-pr]\|defer <cycle> --needs <slug> --what <line> --why <reason>\|status [<id>]` | a wave: independent cycles carried to `wave/<id>`. `run` takes its items -- blockers first, else everything ready -- plans, builds and merges each, sorts what does not pass, and records it in `.sdlc/waves/<id>/wave.json`, then its pull request unless `--no-pr`; `defer` writes a blocker a wave found as a successor that `blocks:` the cycle, and parks the cycle on it; `status` what it took and how each ended — D-234, D-235, D-236 |
+| `factory run [--buffer <n>] [--pipeline <name>]` | starts the factory on the recorded platform through its own CLI, signed in as the person — D-238 |
 | `round <id> <artifact> --from <file>` | appends the next round to the artifact's findings ledger: the readers' new findings and the session's dispositions merged in, with the round number, the time, and the hashes of what was judged, what it was judged against, each section, and on a verify the evidence, stamped by the binary and chained to the round before. Refuses while anything above it in the chain is unsettled, a known id restated with different words, a new blocker without a one-line gist (D-110), a new blocker citing a rule its reader was not handed (D-174), and a new finding quoting its rule in other words (D-177). `--changed` lists the sections moved since the last round instead — D-101, D-107 |
 | `round prompt <id> <artifact> --dir <directory>` | writes every reader's prompt for a round: the block every reader shares first, in one order, and each reader's own part last. `--reader` writes one — the rules reader, the diff reader on a verify, a perspective, the reconciler once the others have answered, or the adjudicator on a verify; `--list` names them — D-117, D-139 |
 | `round collect <id> <artifact> --dir <directory>` | reads every reader's answer, validates it, numbers new ids past the ledgers, applies the reconciler's restatements and pairs, and drafts the round file with each reader's usage; the session decides the dispositions of earlier findings (D-49), and `--answered`/`--withdrawn` copy the ones it settles in from the ledger word for word — D-117, D-121, D-162 |
@@ -2792,13 +2808,21 @@ placed in this checkout and not yet committed is not cited by a cycle planned wh
   series/                   one folder per series, <id>/, committed on series/<id> and reaching the
                             integration branch with its cycles; removed with the last of them (D-205, D-208)
     <id>/
-      series.json           its record: the wave limit, the approval setting, its list, what each wave
-                            took and when each was recorded built.
-                            Written only by the binary, by `sdlc series start` and `sdlc series wave`
+      series.json           its record: the approval setting, its list, its cycle buffer, each wave it
+                            started and what that wave carried.
+                            Written only by the binary, by `sdlc series start` and `sdlc series run`
+      merge/                the series' merge evidence: its last merge commit and the suite run on it (D-234)
       abandoned.md          why a person rejected the whole series; every cycle that exists only in the
                             series reads it as its own. A person's file (D-208)
+  waves/                    one folder per wave, <id>/, committed on wave/<id> and reaching a series or the
+                            integration branch with it (D-234)
+    <id>/
+      wave.json             its record: its kind, its cycle buffer, what it took, and what it took out,
+                            released, could not plan and the blockers it wrote. Written only by the binary
+      merge/                its merge evidence: its last merge commit and the suite run on it
   successors/               the pieces of a slicing that wait on another's code, one file each,
-                            <slug>.md: succeeds:, sliced_from:, an optional mirror:, then the
+                            <slug>.md: succeeds: -- or, for a blocker a wave wrote, blocks: (D-235) --
+                            sliced_from:, an optional mirror:, then the
                             outcome and its why. Not cycles. Each reaches the integration branch with
                             its slicing's plans and is deleted when a cycle starts from it (D-125)
   reports/                  what suggestions, a harvest, `report --run` and `draft techstack` printed last, kept
@@ -7825,6 +7849,177 @@ mentioned the command.
 nobody agreed to govern -- produces drafts on a local branch, which bind nothing until a person places them and
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
+
+### D-238 — The factory is started with one command, worked out from what the solution records
+
+**Governs:** §10.5
+
+**Decision.** `sdlc factory run [--buffer <n>] [--pipeline <name>]` starts the factory on the recorded platform through
+that platform's own CLI, signed in as the person: `gh workflow run sdlc-factory.yml --ref <integration branch> -f
+buffer=<n>` on GitHub, `az pipelines run --name sdlc-factory --branch <integration branch> --parameters buffer=<n>` on
+Azure DevOps, where `--pipeline` names a pipeline called something else. It prints the command, then runs it. It
+refuses on a local solution, and where the pipeline file was never written.
+
+**Why.** Starting the factory meant remembering a workflow file's name, the branch to run it on and the input it takes,
+on two platforms that spell all three differently. The binary already knows each one. A person's command still starts
+it, so starting it stays the decision to spend (D-143), and the token is the platform CLI's, never the binary's (D-89).
+
+**Rejected.** *Running the series locally under the factory's name*: the factory is the run on the platform's agent,
+with its own sign-in and its own sitrep; a local series is `sdlc series run`. *Calling the platforms' APIs directly*:
+it would mean the binary holding a token (D-89).
+
+### D-237 — A check a newer release tightened is accepted by a person, not rebuilt for
+
+**Governs:** §8, §10.6
+
+**Decision.** The binary keeps a list of the pull-request checks each release added or tightened, by the name each
+check reports and the release line it changed in (`CheckChanges`). When the chain check refuses a cycle on a check that
+changed in a release later than the newest release any of the cycle's findings rounds records, it says so -- what
+changed, in which release, under which release the cycle was judged -- and names `sdlc draft approval <id>
+--accept-check "<check>"`. That drafts an **`accepted_checks`** entry for the cycle's approval ledger: the checks, who,
+when, and a reason the person writes. Placed, the check passes for that cycle, saying it was accepted. Like a deviations
+entry it never stands as a decision about the cycle, so the approval before it stays in force. A cycle judged again
+under the newer release accepts nothing: the check holds it as it now stands. The list is kept by hand, in the change
+that adds or tightens a check; it is empty until one does.
+
+**Why.** A series moved to a newer release partway through, to take a fix, and its finished cycles were judged again by
+checks that did not exist when they passed. Nothing they did had changed. Rebuilding them spends a build on work that
+was right when it was made, and pinning the old release keeps the bug the move was for. Which release judged a cycle is
+already recorded (D-131, D-160); only the list of what changed was missing.
+
+**Rejected.** *Pinning a series to the release it started on*: the move was usually to take a fix the series needed.
+*A deviation in `deviations.md`*: a deviation quotes the approved text it departs from, and this departs from none;
+and a recorded deviation is accepted by merging (D-181), which a check that refuses the pull request never allows.
+*Accepting every check that changed, unasked*: some tightened checks catch something real, and only a person can say
+the cycle stands. *A new protected file*: the approval ledger is already where a person's decisions about a cycle live.
+
+### D-236 — A wave holds no dependencies: blocker waves first, then work waves, with one setting, the cycle buffer
+
+**Governs:** §10.6
+
+**Supersedes D-228's** wave size and its one item at a time for building; planning stays one item at a time per
+process.
+
+**Decision.** **A wave holds nothing that depends on anything else in it.** It takes its items itself, from a list a
+person gives it or from its pool: a **blocker** is a ready item that something else in the pool names in its
+`succeeds:` or `waits_on:`; when any blocker is ready the wave is a **blocker wave** and takes only the ready blockers,
+most waited-on first; otherwise it is a **work wave** and takes everything ready. Blockers that block each other never
+land together, because the one waiting is not ready until the other merged. **A wave closes on a new blocker**: when it
+parks a cycle -- on work not merged yet, or on a blocker it wrote (D-235) -- it starts nothing more, finishes what is
+running, and closes, and what it never started is **released** back to the pool, so the blocker gets a wave of its own
+straight away. **One setting, the cycle buffer**: at most that many cycles in progress at once, planning or building,
+2 unless a person says (`--buffer` on `sdlc series start`, `sdlc wave run` and `sdlc factory run`); each wave records
+its own. Two cycles that declare the same file never build at once. **There is no wave size and no wave limit**: a
+series takes on its frozen list and nothing else (D-231), shown with its size before it runs, and the number of waves
+follows from what waits on what.
+
+**Why.** D-228 bounded a wave because the whole spend landed in one usage window and a limit reached mid-wave left
+every item half done. D-233 removed the second -- every step is committed -- and the buffer bounds the first. A wave
+size was a number a person picked to stand in for "until the work is done"; the list already says what the work is.
+Blocker waves first unblock work as early as the dependencies allow, and closing on a new blocker handles it the moment
+it is found rather than after a wave of unrelated work.
+
+**Rejected.** *Filling a blocker wave's idle slots with independent work*: faster in total, but it mixes the two kinds
+of wave and delays the close; a blocker wave is kept to blockers. *Finishing a wave before handling a blocker it found*:
+the blocker waits behind every cycle the wave has left. *Two settings, parallel builds and a buffer*: they overlap; one
+number says how much is in progress. *A cap on how many cycles a series takes*: the frozen list, printed before it runs,
+is that cap.
+
+### D-235 — A wave sorts its trouble: parked, a blocker it writes, taken out, released
+
+**Governs:** §10.6
+
+**Decision.** A wave never leaves a cycle half done. **Parked**: planning's park check finds the cycle needs a file only
+another unmerged plan creates (D-145). **A blocker it writes**: the wave's judging step decides a stopped cycle needs
+work no cycle covers -- a missing prerequisite, or a test that comes and goes that its change did not cause (D-216) --
+and runs `sdlc wave defer <cycle> --needs <slug> --what <line> --why <reason>`, which writes that work as a successor
+with **`blocks: <cycle>`** in place of `succeeds:` (it waits on nothing, so it is ready at once) and parks the cycle on
+it. With `--test` and `--results` it first checks the run shows the test failing and a recorded run shows it passing.
+**One new blocker per cycle**: a second needs a person. **Taken out**: its verification stays blocked, its build does
+not finish, its merge conflicts, or the suite fails on the merged result; it is never merged, its branch is pushed, and
+the wave's record says why. **Released**: never started, because the wave closed on a new blocker. **Stopped**: an item
+whose planning could not settle, waiting for a person. The wave's record, `.sdlc/waves/<id>/wave.json`, holds what git
+cannot show -- taken out, released, stopped, the blockers it opened -- and its report carries **Blockers found**,
+**Taken out** and **Needs a person**. Taken out is not abandoned: a person starts a wave from it later.
+
+**Why.** One blocked cycle used to hold a run's whole pull request, and the only answer was to abandon everything.
+A fix for a test that comes and goes was the one case a series answered itself (D-232); a missing prerequisite is the
+same shape, and both are work that has to come first.
+
+**Rejected.** *Holding the stopped cycles inside the wave until the fix passes*: it breaks the rule that a wave holds no
+dependencies, and a standalone wave could never fix itself. *Writing the blocker as a successor that `succeeds:` the
+cycle it unblocks*: the cycle waits on it, so the two would wait on each other. *A new kind of file for a blocker*:
+parking and successors already say everything it needs. *No limit on blockers per cycle*: one cycle could keep
+generating work and never be built; one, then a person.
+
+### D-234 — Three levels, each doing one job: a cycle, a wave that carries cycles, a series that carries waves
+
+**Governs:** §10.6
+
+**Amends D-205 and D-206**, whose runs built every cycle one after another on the run's branch, **D-187**, whose
+`sdlc build --run` started the build playbook for a whole run, and **D-232**, whose series held a fix inside its wave.
+
+**Decision.** **A cycle** carries one intent to a verdict. **A wave** carries a set of independent cycles to its own
+branch, `wave/<id>`: it picks them (D-236), plans each that needs it in a process of its own and a worktree of its own,
+builds each on `cycle/<id>/build-unattended` taken from the wave's latest with `/sdlc:build <id> --unattended --no-pr`,
+merges each that passes, sorts what does not (D-235), and writes one record. It never knows whether a person or a series
+started it, and hands back the same record either way. **A series** carries waves: it starts each from the series'
+latest and hands it its list as the pool, waits for it to close, merges it into `series/<id>` and tests the result,
+copies what it carried into its own record, and starts the next until a wave takes nothing; then one pull request. It
+never picks, orders or reads a cycle. **The binary drives both** -- `sdlc wave run`, `sdlc series run` -- and **does every
+merge**, one at a time on its own thread under a lock every process on the machine shares, running the whole suite --
+`dotnet build`, then `dotnet test --report-trx` -- on the merged commit. A conflict is abandoned and named; a red suite
+undoes the merge; records alone are merged without a suite. A green merge keeps its **merge evidence** -- the commit and
+that run -- in the run's folder, and **the run's pull-request check reads it** whenever it holds every built cycle's
+recorded head, and the last cycle's run otherwise. When a series' branch did not move while a wave ran, merging the
+wave lands the tree the wave's last merge was tested on, and that run is kept as the series'. Before its pull request,
+a run that fell behind its integration branch takes it in the same way; one that conflicts opens nothing and waits
+for a person (D-227).
+
+**Why.** One branch meant one cycle at a time, every conflict at the end against the last cycle, and no way to leave
+one cycle out without leaving everything. An agent cannot drive a run: a series is hours of builds, and no host lets one
+shell call last that long. And a series that planned and built its waves itself held cycle logic twice, once in the
+series and once in the wave. Built side by side, two cycles can each pass and fail together, so the suite on the merged
+result is the one run that holds both.
+
+**Rejected.** *Cycles merging straight into the series branch*: it saved one suite run per wave, which the reuse rule
+saves anyway, and it made a wave in a series behave differently from a wave on its own. *Collapsing series into wave*:
+a wave would have to hold dependencies, and a series' readable waves would be lost. *Host subagents for parallel work*:
+not every host has them, and they share their parent's session. *Rebasing cycles onto the run*: it rewrites the commits
+the evidence names. *Resolving a conflict in the binary*: which side wins is a person's (D-86).
+
+### D-233 — A run loses at most the step it was on: each step committed, each wave pushed, and a stop never reads as a finish
+
+**Governs:** §10.6
+
+**Decision.** Six small changes, each closing a way a real series lost more than the step it stopped on:
+
+- **Each step is committed** as it finishes: `to-plan` after every document, round and refine; `build` after the code,
+  the evidence, the verdict and each remediation. A stop costs the step in hand.
+- **A build starts at the step `sdlc status` names**: evidence with no verdict goes straight to verify, a blocked
+  verdict to remediate. Committed work is never built again.
+- **Each wave is pushed** once its commit is made, so a lost worktree or machine loses nothing a wave finished.
+- **Every process the binary starts is given `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`**, Claude Code's own setting,
+  so a long evidence run in the background is never stopped at ten minutes. **`sdlc series run` reads the series'
+  record when its process exits**, and exits non-zero when the last wave is not recorded built, whatever the process
+  said.
+- **The brief panel shows the shape**, departures included, and `to-plan` counts a document done only with no blocker
+  and no shape problem. `sdlc round verdict` refuses a verify with a section it does not carry.
+- **`sdlc series start` prints what its process may run**, and what only this machine allows, before anything is spent.
+
+**Why.** A real series lost its first run to the ten-minute background limit, which killed a twenty-minute evidence run
+and exited 0; its next run hit the usage limit with a wave's planning uncommitted; and two of its cycles were refused
+by the pull-request check after they were built, for a plan departure that named no decision and a verify section the
+check does not allow. Both of those checks existed; the loop that should have met them never printed the first, and
+nothing wrote the second where it was written. The goal a person set: a run that stops loses at most the step it was
+on, never a cycle or a wave.
+
+**Rejected.** *Pinning a series to the release it started on*: a series that meets a framework bug is fixed by moving
+to the release that fixes it, and a pin would strand it. The binary already hands every command to the release the
+solution pins, and a run's process loads that release's own skills. *Refusing to start a series when this machine
+allows a command `build_tools` does not name*: a machine allows many things no build needs, and nothing declares what
+an evidence script runs, so the binary can show the difference and not judge it. *Committing once per wave, as
+before*: the wave's planning is hours of rounds, and a usage limit lands wherever it lands.
 
 ### D-232 — A series fixes a test that comes and goes itself, first in the wave it stopped, and says so in its report
 

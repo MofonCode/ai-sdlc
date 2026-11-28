@@ -42,6 +42,17 @@ public enum GateDecision
     /// request it leads (D-181); this value is how a reopen makes the build's deviations history.
     /// </remarks>
     Deviations,
+
+    /// <summary>
+    /// A person accepting a pull-request check that a newer release added or tightened after the cycle passed (D-237):
+    /// the cycle stands as it was judged, and that check no longer refuses it.
+    /// </summary>
+    /// <remarks>
+    /// <strong>Not a decision about the cycle, so it never stands</strong>, as a deviations entry never does. It names
+    /// each check it accepts and says why; the check accepts it only while the check still changed after the release
+    /// that judged the cycle, so it never waives anything the cycle itself got wrong.
+    /// </remarks>
+    AcceptedChecks,
 }
 
 /// <summary>One entry in a cycle's gate ledger.</summary>
@@ -60,6 +71,7 @@ public enum GateDecision
 /// <param name="Answers">
 /// On a <see cref="GateDecision.Deviations"/> entry, the person's answer to each deviation; empty on any other.
 /// </param>
+/// <param name="Checks">On a <see cref="GateDecision.AcceptedChecks"/> entry, each check it accepts, by name; empty on any other.</param>
 /// <param name="Rounds">
 /// For each planning document, the latest round of its findings ledger when the decision was taken and
 /// that round's <c>entry_sha256</c> (D-107). Keyed by file name; empty on an entry written before it.
@@ -78,7 +90,8 @@ public sealed record GateEntry(
     IReadOnlyDictionary<string, string> Hashes,
     string? Reason,
     IReadOnlyDictionary<string, RoundAnchor>? Rounds = null,
-    IReadOnlyList<DeviationAnswer>? Answers = null);
+    IReadOnlyList<DeviationAnswer>? Answers = null,
+    IReadOnlyList<string>? Checks = null);
 
 /// <summary>A person's answer to one deviation, as a deviations entry records it.</summary>
 /// <param name="Id">The deviation, as <c>DEV_nn</c>.</param>
@@ -126,7 +139,7 @@ public sealed record ApprovalLedger(
         {
             for (int index = Decisions.Count - 1; index >= 0; index--)
             {
-                if (Decisions[index].Decision != GateDecision.Deviations)
+                if (Decisions[index].Decision is not (GateDecision.Deviations or GateDecision.AcceptedChecks))
                 {
                     return index;
                 }
@@ -138,6 +151,10 @@ public sealed record ApprovalLedger(
 
     /// <summary>Whether the cycle's standing decision is an approval.</summary>
     public bool IsApproved => Current?.Decision == GateDecision.Approved;
+
+    /// <summary>Every check a person accepted for this cycle after a newer release changed it (D-237).</summary>
+    public IReadOnlySet<string> AcceptedChecks =>
+        new HashSet<string>(Decisions.Where(entry => entry.Decision == GateDecision.AcceptedChecks).SelectMany(entry => entry.Checks ?? []), StringComparer.Ordinal);
 
     /// <summary>
     /// Reads a ledger from an <c>approval.md</c>.
@@ -260,6 +277,14 @@ public sealed record ApprovalLedger(
                 continue;
             }
 
+            List<string> checks = [.. (entry.Checks ?? []).Where(check => !string.IsNullOrWhiteSpace(check)).Select(check => check.Trim())];
+
+            if (decision == GateDecision.AcceptedChecks && checks.Count == 0)
+            {
+                errors.Add(new Error($"{position} accepts no check. An accepted_checks entry names each check it accepts, as 'sdlc draft approval --accept-check' prints it."));
+                continue;
+            }
+
             if (malformed)
             {
                 continue;
@@ -272,7 +297,8 @@ public sealed record ApprovalLedger(
                 entry.Hashes ?? [],
                 string.IsNullOrWhiteSpace(entry.Reason) ? null : entry.Reason.Trim(),
                 anchors,
-                answers));
+                answers,
+                checks));
         }
 
         return errors.Count > 0
@@ -295,6 +321,7 @@ public sealed record ApprovalLedger(
         GateDecision.Denied => "denied",
         GateDecision.Reopened => "reopened",
         GateDecision.Deviations => "deviations",
+        GateDecision.AcceptedChecks => "accepted_checks",
         _ => throw new ArgumentOutOfRangeException(nameof(decision)),
     };
 
@@ -322,6 +349,9 @@ public sealed record ApprovalLedger(
                 return true;
             case string deviations when deviations.Equals("deviations", StringComparison.OrdinalIgnoreCase):
                 decision = GateDecision.Deviations;
+                return true;
+            case string accepted when accepted.Equals("acceptedchecks", StringComparison.OrdinalIgnoreCase):
+                decision = GateDecision.AcceptedChecks;
                 return true;
             default:
                 return false;
@@ -361,6 +391,8 @@ public sealed record ApprovalLedger(
         public Dictionary<string, AnchorShape>? Rounds { get; set; }
 
         public List<AnswerShape>? Deviations { get; set; }
+
+        public List<string>? Checks { get; set; }
     }
 
     // Constructed by YamlDotNet through reflection, like the shapes above.

@@ -1,8 +1,9 @@
+using FluentResults;
 using Microsoft.Extensions.DependencyInjection;
 using MofonCode.Core;
-using FluentResults;
 using Sdlc.Core;
 using Sdlc.Core.Git;
+using Sdlc.Core.Runs;
 
 namespace Sdlc.Cli;
 
@@ -83,9 +84,7 @@ internal sealed class Workspace
             return ExitCode.Failed;
         }
 
-        ServiceProvider provider = new ServiceCollection()
-            .AddSdlc(libraryPath, solutionRoot)
-            .BuildServiceProvider();
+        ServiceProvider provider = Services(libraryPath, solutionRoot);
 
         await using (provider.ConfigureAwait(false))
         {
@@ -126,4 +125,30 @@ internal sealed class Workspace
     public Task<Result<TResponse>> Send<TRequest, TResponse>(TRequest request)
         where TRequest : IRequest<TResponse> =>
         _provider.GetRequiredService<Mediator>().Send<TRequest, TResponse>(request);
+
+    /// <summary>The services a working copy is answered with, and how a wave started from it runs in a working copy of its own.</summary>
+    /// <param name="libraryPath">The global constraints' override, or null for the copy the binary carries.</param>
+    /// <param name="solutionRoot">The working copy's root.</param>
+    /// <returns>The provider, which the caller disposes.</returns>
+    private static ServiceProvider Services(string? libraryPath, string solutionRoot) =>
+        new ServiceCollection()
+            .AddSingleton<IWaveRunner>(new WaveInItsWorktree(libraryPath))
+            .AddSdlc(libraryPath, solutionRoot)
+            .BuildServiceProvider();
+
+    // A series starts each wave through this (D-234): the wave is answered from its own worktree, never from the series'.
+    private sealed class WaveInItsWorktree(string? libraryPath) : IWaveRunner
+    {
+        public async Task<Result<RunWave.Response>> Run(string worktree, RunWave.Command command, CancellationToken cancellationToken)
+        {
+            ServiceProvider provider = Services(libraryPath, worktree);
+
+            await using (provider.ConfigureAwait(false))
+            {
+                return await provider.GetRequiredService<Mediator>()
+                    .Send<RunWave.Command, RunWave.Response>(command, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
 }

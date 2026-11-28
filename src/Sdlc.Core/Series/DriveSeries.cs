@@ -1,0 +1,274 @@
+using System.Globalization;
+using FluentResults;
+using Microsoft.Extensions.DependencyInjection;
+using MofonCode.Core;
+using Sdlc.Core.Cycles;
+using Sdlc.Core.Evidence;
+using Sdlc.Core.Git;
+using Sdlc.Core.Runs;
+using Sdlc.Core.Solutions;
+using Sdlc.Core.Successors;
+
+namespace Sdlc.Core.Series;
+
+/// <summary>
+/// Runs a series to its end: starts a wave, waits for it, merges it into the series' branch and tests the result,
+/// and starts the next, until a wave finds nothing it can take; then one pull request (D-234).
+/// </summary>
+/// <remarks>
+/// <para><strong>Waves, never cycles.</strong> The series hands each wave its list as the pool, and the wave chooses
+/// what to take, plans it, builds it and says how each item ended. The series reads the wave's record when it closes,
+/// and copies what it carried into its own, which is the series' summary of it.</para>
+/// <para><strong>A merge it can prove it need not test is not tested twice.</strong> The series' branch never moves
+/// while a wave runs, so merging the wave lands exactly the tree the wave's last merge was tested on, and that run is kept
+/// as the series' own. Had the branch moved, the merge is tested as any merge is.</para>
+/// <para><strong>It stops when nothing on its list can be worked unattended</strong>: a wave that takes nothing, or
+/// that settles nothing, ends it. A wave stopped partway -- a usage limit, a process killed -- is picked up where it
+/// stopped the next time it runs.</para>
+/// </remarks>
+public static class DriveSeries
+{
+    /// <summary>Registers this operation's handler.</summary>
+    /// <param name="services">The collection to add to.</param>
+    /// <returns>The same collection, for chaining.</returns>
+    public static IServiceCollection AddDriveSeriesRequestHandler(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        return services.AddTransient<IRequestHandler<Command, Response>, Handler>();
+    }
+
+    /// <summary>Runs the series checked out here to its end.</summary>
+    /// <param name="Id">The series.</param>
+    /// <param name="PluginDirectory">This release's skills, which every process its waves start loads.</param>
+    /// <param name="Progress">Told one line at each step, for the person waiting.</param>
+    public sealed record Command(string Id, string PluginDirectory, IProgress<string>? Progress = null) : IRequest<Response>;
+
+    /// <summary>How the run ended.</summary>
+    /// <param name="Record">The series' record, as last written.</param>
+    /// <param name="Stopped">Why it stopped before its pull request, or null when it opened it.</param>
+    /// <param name="Said">What the pull request's process handed back, when it ran.</param>
+    public sealed record Response(SeriesRecord Record, string? Stopped, string? Said);
+
+    private sealed class Handler(SolutionRoot solution, Mediator mediator, IRepository repository, IWaveRunner waves, TimeProvider clock)
+        : IRequestHandler<Command, Response>
+    {
+        // Each wave takes or settles something, or the series ends; this bounds the loop well past any real list.
+        private const int MostWaves = 500;
+
+        public async Task<Result<Response>> Handle(Command request, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            string root = solution.Path;
+            string branch = RunBranch.NameOf(RunKind.Series, request.Id);
+            Result<SeriesRecord> read = await SeriesRecord.Read(root, request.Id, cancellationToken).ConfigureAwait(false);
+
+            if (read.IsFailed)
+            {
+                return read.ToResult<Response>();
+            }
+
+            SeriesRecord record = read.Value;
+
+            for (int started = 0; started < MostWaves; started++)
+            {
+                if (record.Waves.Count == 0 || record.Waves[^1] is not { Done: null, Wave: not null })
+                {
+                    Result<SeriesRecord> fresh = await Start(record, branch, cancellationToken).ConfigureAwait(false);
+
+                    if (fresh.IsFailed)
+                    {
+                        return Result.Ok(new Response(record, string.Join("; ", fresh.Errors.Select(error => error.Message)), null));
+                    }
+
+                    record = fresh.Value;
+                }
+
+                SeriesWave wave = record.Waves[^1];
+                string id = wave.Wave!;
+                Result<string> place = await Worktree(root, id, cancellationToken).ConfigureAwait(false);
+
+                if (place.IsFailed)
+                {
+                    return Result.Ok(new Response(record, string.Join("; ", place.Errors.Select(error => error.Message)), null));
+                }
+
+                request.Progress?.Report(Said($"Wave {wave.Number} ({id}) starts."));
+                IReadOnlyList<string> pool = record.Pool(await Blockers(branch, cancellationToken).ConfigureAwait(false), record.Cycles.Select(cycle => cycle.ToString()));
+                Result<RunWave.Response> ran = await waves
+                    .Run(place.Value, new RunWave.Command(id, request.PluginDirectory, pool, record.Buffer, request.Progress), cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (ran.IsFailed)
+                {
+                    return Result.Ok(new Response(record, Said($"Wave {wave.Number} could not run: {string.Join("; ", ran.Errors.Select(error => error.Message))}"), null));
+                }
+
+                if (ran.Value.Record.Closed is null)
+                {
+                    return Result.Ok(new Response(record, Said($"Wave {wave.Number} stopped partway. Running the series again picks it up where it stopped."), null));
+                }
+
+                // Nothing on the list could be taken: the series has worked everything it can unattended.
+                if (ran.Value.Record.Items.Count == 0)
+                {
+                    record = record with { Waves = [.. record.Waves.Take(record.Waves.Count - 1)] };
+                    await Write(record, Said($"Series {request.Id}: nothing left it can work"), cancellationToken).ConfigureAwait(false);
+                    await Discard(root, id, place.Value, cancellationToken).ConfigureAwait(false);
+                    request.Progress?.Report("Nothing left on the list can be worked unattended.");
+                    break;
+                }
+
+                Result<string> merged = await MergeWave(root, request.Id, branch, id, wave.Number, cancellationToken).ConfigureAwait(false);
+
+                if (merged.IsFailed)
+                {
+                    return Result.Ok(new Response(record, string.Join("; ", merged.Errors.Select(error => error.Message)), null));
+                }
+
+                request.Progress?.Report(merged.Value);
+                record = record.WithWaveDone(
+                    clock.GetUtcNow(),
+                    [.. ran.Value.Record.Items.Select(item => item with { Cycle = ran.Value.Items.FirstOrDefault(state => state.Item == WaveRecord.KeyOf(item))?.Cycle ?? item.Cycle })]);
+                await Write(record, Said($"Series {request.Id}: wave {wave.Number} merged"), cancellationToken).ConfigureAwait(false);
+                await RunGit.Push(root, branch, cancellationToken).ConfigureAwait(false);
+                await LongProcess.Git(root, cancellationToken, "worktree", "remove", "--force", place.Value).ConfigureAwait(false);
+
+                if (!ran.Value.MadeProgress)
+                {
+                    request.Progress?.Report(Said($"Wave {wave.Number} merged nothing and settled nothing, so nothing more can be worked unattended."));
+                    break;
+                }
+            }
+
+            request.Progress?.Report("Opening the series' pull request.");
+            Result<RunPullRequest.Response> opened = await mediator
+                .Send<RunPullRequest.Command, RunPullRequest.Response>(new RunPullRequest.Command(RunKind.Series, request.Id, request.PluginDirectory), cancellationToken)
+                .ConfigureAwait(false);
+
+            return opened.IsFailed
+                ? opened.ToResult<Response>()
+                : Result.Ok(new Response(record, opened.Value.Stopped, opened.Value.Said));
+        }
+
+        /// <summary>Records the next wave started, then opens its branch from the series' latest, which carries that record.</summary>
+        private async Task<Result<SeriesRecord>> Start(SeriesRecord record, string branch, CancellationToken cancellationToken)
+        {
+            string id = RunBranch.Allocate(clock);
+
+            // Ids are to the second: one taken in the same second as the last waits for the next.
+            while (repository.RefExists(solution.Path, RunBranch.NameOf(RunKind.Wave, id)) || record.Waves.Any(wave => wave.Wave == id))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
+                id = RunBranch.Allocate(clock);
+            }
+
+            SeriesRecord started = record.WithWave(clock.GetUtcNow(), id);
+            await Write(started, Said($"Series {record.Id}: wave {started.Waves.Count} started"), cancellationToken).ConfigureAwait(false);
+            (int made, string said) = await LongProcess.Git(solution.Path, cancellationToken, "branch", RunBranch.NameOf(RunKind.Wave, id), branch).ConfigureAwait(false);
+
+            return made == 0
+                ? Result.Ok(started)
+                : Result.Fail<SeriesRecord>(Said($"Wave {id}'s branch could not be opened from {branch}: {said.Trim()}"));
+        }
+
+        /// <summary>The wave's worktree beside the repository, opened when it is not there.</summary>
+        private async Task<Result<string>> Worktree(string root, string id, CancellationToken cancellationToken)
+        {
+            string wave = RunBranch.NameOf(RunKind.Wave, id);
+
+            if (repository.Worktrees(root).FirstOrDefault(tree => string.Equals(tree.Branch, wave, StringComparison.Ordinal)) is { Path: { } found })
+            {
+                return Result.Ok(found);
+            }
+
+            string place = Path.GetFullPath(Path.Combine(root, RunBranch.WorktreePath(root, RunKind.Wave, id)));
+            (int opened, string said) = await LongProcess.Git(root, cancellationToken, "worktree", "add", place, wave).ConfigureAwait(false);
+
+            return opened == 0
+                ? Result.Ok(place)
+                : Result.Fail<string>(Said($"Wave {id}'s worktree could not be opened at {place}: {said.Trim()}"));
+        }
+
+        /// <summary>
+        /// Merges a finished wave into the series. When the series did not move while it ran, the result is the tree the
+        /// wave's last merge was tested on, and that run is kept as the series'; otherwise the merge is tested.
+        /// </summary>
+        private async Task<Result<string>> MergeWave(string root, string series, string branch, string id, int number, CancellationToken cancellationToken)
+        {
+            string wave = RunBranch.NameOf(RunKind.Wave, id);
+            string label = Said($"wave {number} ({id})");
+
+            if (repository.CommitOf(root, "HEAD") is not { } before || !repository.IsAncestor(root, before, wave))
+            {
+                Result<MergeIntoRun.Response> tested = await mediator
+                    .Send<MergeIntoRun.Command, MergeIntoRun.Response>(new MergeIntoRun.Command(RunKind.Series, series, wave, label), cancellationToken)
+                    .ConfigureAwait(false);
+
+                return tested.IsFailed ? tested.ToResult<string>()
+                    : tested.Value.Outcome == MergeIntoRun.Outcome.Merged ? Result.Ok(tested.Value.Detail)
+                    : Result.Fail<string>(tested.Value.Detail + " The series stops here; its waves so far are on its branch.");
+            }
+
+            (int merged, string said) = await LongProcess.Git(root, cancellationToken, "merge", "--no-ff", "--no-edit", "-m", "Merge " + label + " into " + branch, wave).ConfigureAwait(false);
+
+            if (merged != 0)
+            {
+                await LongProcess.Git(root, cancellationToken, "merge", "--abort").ConfigureAwait(false);
+                return Result.Fail<string>(Said($"{label} did not merge into {branch}: {said.Trim()}"));
+            }
+
+            // The wave's last merge evidence came in with it: the same tree, so it speaks for the series too.
+            string from = MergeEvidence.DirectoryIn(root, RunKind.Wave, id);
+
+            if (Directory.Exists(from) && repository.CommitOf(root, "HEAD") is { } head)
+            {
+                string to = MergeEvidence.DirectoryIn(root, RunKind.Series, series);
+
+                if (Directory.Exists(to))
+                {
+                    Directory.Delete(to, recursive: true);
+                }
+
+                Directory.CreateDirectory(to);
+
+                foreach (string file in Directory.EnumerateFiles(from))
+                {
+                    File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+                }
+
+                await File.WriteAllTextAsync(Path.Combine(to, RecordEvidence.HeadFileName), head + "\n", cancellationToken).ConfigureAwait(false);
+                await RunGit.Commit(root, Said($"Merge evidence: {label}, the tree its last merge was tested on"), cancellationToken, Cycle.SdlcDirectoryName).ConfigureAwait(false);
+            }
+
+            return Result.Ok(Said($"{label} merged into {branch}; the series had not moved, so the wave's last test run stands for it."));
+        }
+
+        /// <summary>The blockers waves wrote, as keys: each joins the list, because a cycle on it waits on it.</summary>
+        private async Task<IEnumerable<string>> Blockers(string branch, CancellationToken cancellationToken)
+        {
+            Result<ReadSuccessors.Response> read = await mediator
+                .Send<ReadSuccessors.Query, ReadSuccessors.Response>(new ReadSuccessors.Query(branch), cancellationToken)
+                .ConfigureAwait(false);
+
+            return (read.ValueOrDefault?.Successors ?? [])
+                .Where(standing => standing.Successor.Blocks is { Count: > 0 })
+                .Select(standing => SeriesRecord.KeyOf(SeriesItemKind.Successor, standing.Successor.Slug));
+        }
+
+        private static async Task Discard(string root, string id, string place, CancellationToken cancellationToken)
+        {
+            await LongProcess.Git(root, cancellationToken, "worktree", "remove", "--force", place).ConfigureAwait(false);
+            await LongProcess.Git(root, cancellationToken, "branch", "-D", RunBranch.NameOf(RunKind.Wave, id)).ConfigureAwait(false);
+        }
+
+        private async Task Write(SeriesRecord record, string message, CancellationToken cancellationToken)
+        {
+            await File.WriteAllTextAsync(SeriesRecord.PathIn(solution.Path, record.Id), record.Write(), cancellationToken).ConfigureAwait(false);
+            await RunGit.Commit(solution.Path, message, cancellationToken, Cycle.SdlcDirectoryName).ConfigureAwait(false);
+        }
+
+        private static string Said(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+    }
+}
