@@ -120,6 +120,20 @@ public static class MergeIntoRun
             }
 
             string head = repository.CommitOf(root, "HEAD") ?? before;
+
+            // Records alone -- a planning document, a parked file, a successor a wave wrote -- change nothing a suite runs,
+            // so the merge is kept without one and the last merge evidence still speaks for the code.
+            (_, string touched) = await LongProcess.Git(root, cancellationToken, "diff", "--name-only", before, head).ConfigureAwait(false);
+
+            if (Lines(touched).All(path => path.StartsWith(Cycle.SdlcDirectoryName + "/", StringComparison.Ordinal)))
+            {
+                return Result.Ok(new Response(
+                    Outcome.Merged,
+                    string.Create(CultureInfo.InvariantCulture, $"{request.Label} merged into {branch}: records only, so no suite ran."),
+                    head,
+                    []));
+            }
+
             string results = Path.Combine(Path.GetTempPath(), "sdlc-merge-" + Guid.NewGuid().ToString("N"));
 
             try

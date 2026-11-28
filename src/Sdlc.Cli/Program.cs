@@ -125,6 +125,7 @@ try
         "report" => await ReportVerb(line).ConfigureAwait(false),
         "build" => await BuildVerb(line).ConfigureAwait(false),
         "series" => await SeriesCommand(line).ConfigureAwait(false),
+        "wave" => await WaveCommand(line).ConfigureAwait(false),
         "round" => await RoundVerb(line).ConfigureAwait(false),
         "suggestions" => await Workspace.Run(line, w => Suggestions(w, line)).ConfigureAwait(false),
         "decisions" => await Workspace.Run(line, w => Decisions(w, line)).ConfigureAwait(false),
@@ -1522,38 +1523,113 @@ static async Task<int> BacklogCommand(Workspace workspace, CommandLine line)
 // a cycle, that cycle; with none, every queued cycle in one process.
 static async Task<int> BuildVerb(CommandLine line) =>
     line.HasOption("run")
-        ? await Workspace.Run(line, workspace => BuildRunCommand(workspace, line)).ConfigureAwait(false)
+        ? await Retired("'sdlc build --run' is now 'sdlc wave run', in the wave's worktree: a wave builds its own cycles (D-234). A series' waves are 'sdlc series run'.").ConfigureAwait(false)
         : line.Arguments.Count == 0
             ? await Workspace.Run(line, BuildEveryQueuedCommand).ConfigureAwait(false)
             : await WithCycle(line, "build", BuildCommand).ConfigureAwait(false);
 
-// The wave checked out here, wave/<id>: the binary builds every cycle it carries a few at a time, each in a branch
-// and a worktree of its own, merges each that passes with the suite run on the result, and opens the wave's one pull
-// request (D-234). A series' waves are built by 'sdlc series run', which plans them too.
-static async Task<int> BuildRunCommand(Workspace workspace, CommandLine line)
+// A retired spelling, answered with where it went rather than refused as unknown.
+static async Task<int> Retired(string said)
+{
+    await Console.Error.WriteLineAsync(said).ConfigureAwait(false);
+    return ExitCode.Usage;
+}
+
+// The cycle buffer a run was given, or null when it was given none; refuses anything but a number of at least one.
+static async Task<int?> BufferOption(CommandLine line, string example)
+{
+    if (!line.TryOption("buffer", out string? given))
+    {
+        return null;
+    }
+
+    if (!int.TryParse(given, NumberStyles.Integer, CultureInfo.InvariantCulture, out int buffer) || buffer < 1)
+    {
+        await Console.Error.WriteLineAsync($"How many cycles may be in progress at once? At least one, as in '{example}'; left out, it is {Sdlc.Core.Runs.WaveRecord.DefaultBuffer}.").ConfigureAwait(false);
+        return 0;
+    }
+
+    return buffer;
+}
+
+// A wave: its cycles carried to one branch (D-234). 'run' runs the one checked out here to its end and, unless --no-pr,
+// opens its pull request; 'defer' writes a blocker a wave found and parks the cycle on it (D-235); 'status' says where
+// each item stands.
+static async Task<int> WaveCommand(CommandLine line)
+{
+    string what = line.Arguments.Count == 0 ? string.Empty : line.Arguments[0].ToUpperInvariant();
+    CommandLine rest = line.WithoutFirstArgument();
+
+    switch (what)
+    {
+        case "RUN":
+            int? buffer = await BufferOption(line, "sdlc wave run --buffer 1").ConfigureAwait(false);
+            return buffer == 0 ? ExitCode.Usage : await Workspace.Run(rest, workspace => WaveRunCommand(workspace, rest, buffer)).ConfigureAwait(false);
+
+        case "DEFER":
+            if (rest.Arguments.Count == 0 || !CycleId.TryParse(rest.Arguments[0], out CycleId? cycle)
+                || !line.TryOption("needs", out string? needs) || !line.TryOption("what", out string? needed) || !line.TryOption("why", out string? why))
+            {
+                await Console.Error.WriteLineAsync("Which cycle, and what does it need first? As in 'sdlc wave defer 20261121_1000_01 --needs client-retry --what \"Retry a failed call to the price feed\" --why \"...\"'; for a test that comes and goes, add --test <name> --results <file>.").ConfigureAwait(false);
+                return ExitCode.Usage;
+            }
+
+            line.TryOption("test", out string? test);
+            line.TryOption("results", out string? results);
+
+            return await Workspace.Run(rest, async workspace =>
+            {
+                Result<Sdlc.Core.Runs.WaveDefer.Response> deferred = await workspace
+                    .Send<Sdlc.Core.Runs.WaveDefer.Command, Sdlc.Core.Runs.WaveDefer.Response>(
+                        new Sdlc.Core.Runs.WaveDefer.Command(cycle.Value, needs, needed, why, test, results is null ? null : Path.GetFullPath(results)))
+                    .ConfigureAwait(false);
+
+                if (deferred.IsFailed)
+                {
+                    return await Report(deferred, ExitCode.Refused).ConfigureAwait(false);
+                }
+
+                await Console.Out.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Wrote {deferred.Value.Successor}, which blocks {cycle.Value}, and parked {cycle.Value} on it: {deferred.Value.Parked}. The wave takes the blocker first in a wave of its own.")).ConfigureAwait(false);
+                return ExitCode.Ok;
+            }).ConfigureAwait(false);
+
+        case "STATUS":
+            return await Workspace.Run(rest, async workspace =>
+            {
+                string? on = workspace.Repository.CurrentBranch(workspace.SolutionRoot);
+                string? id = rest.Arguments.Count > 0 ? rest.Arguments[0] : RunBranch.TryParse(on, out RunKind kind, out string? here) && kind == RunKind.Wave ? here : null;
+
+                if (id is null || (await Sdlc.Core.Runs.WaveRecord.Read(workspace.SolutionRoot, id, CancellationToken.None).ConfigureAwait(false)).ValueOrDefault is not { } record)
+                {
+                    await Console.Error.WriteLineAsync("Which wave? Run it in the wave's worktree, or name it: 'sdlc wave status <id>'. A wave that has not run yet has no record.").ConfigureAwait(false);
+                    return ExitCode.Refused;
+                }
+
+                await Console.Out.WriteAsync(await Sdlc.Core.Runs.WaveReport.Render(record, workspace.SolutionRoot, CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
+                return ExitCode.Ok;
+            }).ConfigureAwait(false);
+
+        default:
+            await Console.Error.WriteLineAsync("Which? 'sdlc wave run [--buffer <n>] [--no-pr]', 'sdlc wave defer <cycle> --needs <slug> --what <line> --why <reason>' or 'sdlc wave status [<id>]'.").ConfigureAwait(false);
+            return ExitCode.Usage;
+    }
+}
+
+// The wave checked out here, run to its end: it takes its items, carries each to a merge, and closes; then, unless
+// --no-pr, its one pull request. A series starts its waves without --no-pr's question: they merge into the series.
+static async Task<int> WaveRunCommand(Workspace workspace, CommandLine line, int? buffer)
 {
     string? on = workspace.Repository.IsRepository(workspace.SolutionRoot) ? workspace.Repository.CurrentBranch(workspace.SolutionRoot) : null;
 
     if (!RunBranch.TryParse(on, out RunKind kind, out string? run) || kind != RunKind.Wave)
     {
         await Console.Error.WriteLineAsync(kind == RunKind.Series && run is not null
-            ? string.Create(CultureInfo.InvariantCulture, $"A series' waves are planned and built by 'sdlc series run {run}', which this is the worktree of.")
-            : string.Create(CultureInfo.InvariantCulture, $"'sdlc build --run' builds a wave's cycles on the wave's own branch, wave/<id>, and this is {on ?? "no branch"}. Run it in the wave's worktree, or name it with --solution; for one cycle, 'sdlc build <id>'."))
+            ? string.Create(CultureInfo.InvariantCulture, $"A series' waves are started by 'sdlc series run {run}', which this is the worktree of.")
+            : string.Create(CultureInfo.InvariantCulture, $"'sdlc wave run' runs the wave checked out here, on wave/<id>, and this is {on ?? "no branch"}. Open it with 'sdlc branch <sandbox id> wave', then run this in its worktree or name it with --solution."))
             .ConfigureAwait(false);
         return ExitCode.Refused;
-    }
-
-    int? parallel = null;
-
-    if (line.TryOption("parallel", out string? across))
-    {
-        if (!int.TryParse(across, NumberStyles.Integer, CultureInfo.InvariantCulture, out int given) || given < 1)
-        {
-            await Console.Error.WriteLineAsync($"How many of the wave's cycles may build at once? As in 'sdlc build --run --parallel 1'; left out, it is what the wave's record says, {Sdlc.Core.Runs.WaveRecord.DefaultParallel} for a new one.").ConfigureAwait(false);
-            return ExitCode.Usage;
-        }
-
-        parallel = given;
     }
 
     if (await BuildPlugin().ConfigureAwait(false) is not { } plugin)
@@ -1563,28 +1639,49 @@ static async Task<int> BuildRunCommand(Workspace workspace, CommandLine line)
 
     await Console.Error.WriteLineAsync(string.Create(
         CultureInfo.InvariantCulture,
-        $"Building every cycle wave/{run} carries, in {workspace.SolutionRoot}, a few at a time, each in a worktree of its own, merging each that passes into wave/{run} with the suite run on the result{(line.HasOption("no-pr") ? string.Empty : ", then its one pull request")}. It asks nothing, and this waits for it."))
+        $"Running wave {run} in {workspace.SolutionRoot}: each cycle planned if it needs it, built in a worktree of its own, and merged into wave/{run} with the suite run on the result{(line.HasOption("no-pr") ? string.Empty : ", then its one pull request")}. It asks nothing, and this waits for it."))
         .ConfigureAwait(false);
     await ToolsInEffect(workspace.SolutionRoot).ConfigureAwait(false);
 
-    Result<Sdlc.Core.Runs.DriveWave.Response> driven = await workspace
-        .Send<Sdlc.Core.Runs.DriveWave.Command, Sdlc.Core.Runs.DriveWave.Response>(
-            new Sdlc.Core.Runs.DriveWave.Command(run, plugin, parallel, !line.HasOption("no-pr"), new ConsoleProgress()))
+    Result<Sdlc.Core.Runs.RunWave.Response> ran = await workspace
+        .Send<Sdlc.Core.Runs.RunWave.Command, Sdlc.Core.Runs.RunWave.Response>(new Sdlc.Core.Runs.RunWave.Command(run, plugin, null, buffer, new ConsoleProgress()))
         .ConfigureAwait(false);
 
-    if (driven.IsFailed)
+    if (ran.IsFailed)
     {
-        return await Report(driven, ExitCode.Failed).ConfigureAwait(false);
+        return await Report(ran, ExitCode.Failed).ConfigureAwait(false);
     }
 
-    if (driven.Value.Said is { Length: > 0 } said)
+    await Console.Out.WriteAsync(await Sdlc.Core.Runs.WaveReport.Render(ran.Value.Record, workspace.SolutionRoot, CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
+
+    if (ran.Value.Record.Closed is null)
+    {
+        await Console.Error.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Wave {run} stopped partway; 'sdlc wave run' here picks it up where it stopped.")).ConfigureAwait(false);
+        return ExitCode.Failed;
+    }
+
+    if (line.HasOption("no-pr"))
+    {
+        return ExitCode.Ok;
+    }
+
+    Result<Sdlc.Core.Runs.RunPullRequest.Response> opened = await workspace
+        .Send<Sdlc.Core.Runs.RunPullRequest.Command, Sdlc.Core.Runs.RunPullRequest.Response>(new Sdlc.Core.Runs.RunPullRequest.Command(RunKind.Wave, run, plugin))
+        .ConfigureAwait(false);
+
+    if (opened.IsFailed)
+    {
+        return await Report(opened, ExitCode.Failed).ConfigureAwait(false);
+    }
+
+    if (opened.Value.Said is { Length: > 0 } said)
     {
         await Console.Out.WriteLineAsync(said).ConfigureAwait(false);
     }
 
-    if (driven.Value.Stopped is { } stopped)
+    if (opened.Value.Stopped is { } stopped)
     {
-        await Console.Error.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Wave {run} stopped before its pull request: {stopped}")).ConfigureAwait(false);
+        await Console.Error.WriteLineAsync(stopped).ConfigureAwait(false);
         return ExitCode.Failed;
     }
 
@@ -1619,9 +1716,9 @@ static async Task ToolsInEffect(string worktree)
     }
 }
 
-// A series: wave after wave of successors planned and built into series/<id>, ending in one pull request. 'start'
-// opens its branch and worktree; 'wave' takes the next wave there, or hands back one left open, and '--done' records
-// one built; 'fix' adds a fix for a test that comes and goes first in the open wave (D-232); 'status' says where it stands; 'run' starts its own process, which is what the factory runs.
+// A series: wave after wave into series/<id>, ending in one pull request (D-234). 'start' opens its branch and worktree
+// and freezes its list; 'status' says where it stands; 'run' starts its waves one after another, which is what the
+// factory runs. Everything about cycles is a wave's: 'sdlc wave'.
 static async Task<int> SeriesCommand(CommandLine line)
 {
     string what = line.Arguments.Count == 0 ? string.Empty : line.Arguments[0].ToUpperInvariant();
@@ -1630,32 +1727,17 @@ static async Task<int> SeriesCommand(CommandLine line)
     switch (what)
     {
         case "START":
-            if (!line.TryOption("waves", out string? given) || !int.TryParse(given, NumberStyles.Integer, CultureInfo.InvariantCulture, out int waves))
+            int? buffer = await BufferOption(line, "sdlc series start --buffer 1").ConfigureAwait(false);
+
+            if (buffer == 0)
             {
-                await Console.Error.WriteLineAsync("How many waves may it run? As in 'sdlc series start --waves 3': it stops there, or when nothing is ready, whichever comes first.").ConfigureAwait(false);
-                return ExitCode.Usage;
-            }
-
-            int waveSize = SeriesRecord.DefaultWaveSize;
-
-            if (line.TryOption("wave-size", out string? size) && !int.TryParse(size, NumberStyles.Integer, CultureInfo.InvariantCulture, out waveSize))
-            {
-                await Console.Error.WriteLineAsync($"How many items may one wave take? As in 'sdlc series start --waves 3 --wave-size 2'; left out, it is {SeriesRecord.DefaultWaveSize}.").ConfigureAwait(false);
-                return ExitCode.Usage;
-            }
-
-            int parallel = Sdlc.Core.Runs.WaveRecord.DefaultParallel;
-
-            if (line.TryOption("parallel", out string? across) && !int.TryParse(across, NumberStyles.Integer, CultureInfo.InvariantCulture, out parallel))
-            {
-                await Console.Error.WriteLineAsync($"How many of a wave's cycles may build at once? As in 'sdlc series start --waves 3 --parallel 1'; left out, it is {Sdlc.Core.Runs.WaveRecord.DefaultParallel}.").ConfigureAwait(false);
                 return ExitCode.Usage;
             }
 
             return await Workspace.Run(rest, async workspace =>
             {
                 Result<StartSeries.Response> started = await workspace
-                    .Send<StartSeries.Command, StartSeries.Response>(new StartSeries.Command(waves, waveSize, parallel))
+                    .Send<StartSeries.Command, StartSeries.Response>(new StartSeries.Command(buffer ?? Sdlc.Core.Runs.WaveRecord.DefaultBuffer))
                     .ConfigureAwait(false);
 
                 if (started.IsFailed)
@@ -1686,60 +1768,6 @@ static async Task<int> SeriesCommand(CommandLine line)
                 }).ConfigureAwait(false);
             }).ConfigureAwait(false);
 
-        case "WAVE" when line.HasOption("done"):
-            return await Workspace.Run(rest, async workspace =>
-            {
-                Result<NextWave.Recorded> recorded = await workspace
-                    .Send<NextWave.Done, NextWave.Recorded>(new NextWave.Done())
-                    .ConfigureAwait(false);
-
-                if (recorded.IsFailed)
-                {
-                    return await Report(recorded, ExitCode.Refused).ConfigureAwait(false);
-                }
-
-                await Console.Out.WriteAsync(NextWave.Render(recorded.Value)).ConfigureAwait(false);
-                return ExitCode.Ok;
-            }).ConfigureAwait(false);
-
-        case "WAVE":
-            return await Workspace.Run(rest, async workspace =>
-            {
-                Result<NextWave.Response> taken = await workspace
-                    .Send<NextWave.Command, NextWave.Response>(new NextWave.Command())
-                    .ConfigureAwait(false);
-
-                if (taken.IsFailed)
-                {
-                    return await Report(taken, ExitCode.Refused).ConfigureAwait(false);
-                }
-
-                await Console.Out.WriteAsync(NextWave.Render(taken.Value)).ConfigureAwait(false);
-                return ExitCode.Ok;
-            }).ConfigureAwait(false);
-
-        case "FIX":
-            if (!line.TryOption("test", out string? test) || !line.TryOption("results", out string? results) || !line.TryOption("holds", out string? holds))
-            {
-                await Console.Error.WriteLineAsync("Which test, which run, and what did it stop? As in 'sdlc series fix --test Totals_add_up --results TestResults/run.trx --holds 20261121_1000_01,20261121_1000_02', the cycle whose run failed first.").ConfigureAwait(false);
-                return ExitCode.Usage;
-            }
-
-            return await Workspace.Run(rest, async workspace =>
-            {
-                Result<AddFix.Response> added = await workspace
-                    .Send<AddFix.Command, AddFix.Response>(new AddFix.Command(test, Path.GetFullPath(results), holds.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)))
-                    .ConfigureAwait(false);
-
-                if (added.IsFailed)
-                {
-                    return await Report(added, ExitCode.Refused).ConfigureAwait(false);
-                }
-
-                await Console.Out.WriteAsync(AddFix.Render(added.Value)).ConfigureAwait(false);
-                return ExitCode.Ok;
-            }).ConfigureAwait(false);
-
         case "STATUS":
             return await Workspace.Run(rest, async workspace =>
             {
@@ -1760,13 +1788,13 @@ static async Task<int> SeriesCommand(CommandLine line)
             return await Workspace.Run(rest, workspace => SeriesRunCommand(workspace, rest)).ConfigureAwait(false);
 
         default:
-            await Console.Error.WriteLineAsync("Which? 'sdlc series start --waves <n>', 'sdlc series wave [--done]', 'sdlc series fix --test <name> --results <file> --holds <ids>', 'sdlc series status [<id>]' or 'sdlc series run [<id>]'.").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("Which? 'sdlc series start [--buffer <n>]', 'sdlc series status [<id>]' or 'sdlc series run [<id>]'. A wave's own commands are 'sdlc wave'.").ConfigureAwait(false);
             return ExitCode.Usage;
     }
 }
 
-// The series' own process, in its worktree, as 'sdlc build' starts a build's: headless, its tools named, never with
-// permission checks off. The factory runs this.
+// A series run to its end from its worktree: each wave started, merged and tested, then one pull request. The factory
+// runs this.
 static async Task<int> SeriesRunCommand(Workspace workspace, CommandLine rest)
 {
     string? on = workspace.Repository.IsRepository(workspace.SolutionRoot) ? workspace.Repository.CurrentBranch(workspace.SolutionRoot) : null;

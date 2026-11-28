@@ -72,7 +72,7 @@ public static class RunReport
     /// <param name="Cycles">Every cycle the run carries, oldest first.</param>
     /// <param name="Stops">Every cycle that did not pass, with what it held back.</param>
     /// <param name="Named">Every rule, decision and successor the report names, with its text.</param>
-    /// <param name="TakenOut">Every cycle the run took out rather than merge, from its record (D-235).</param>
+    /// <param name="Waves">The run's waves' own records: the wave itself, or each wave of a series (D-234).</param>
     public sealed record Response(
         RunKind Run,
         string Id,
@@ -80,7 +80,7 @@ public static class RunReport
         IReadOnlyList<Entry> Cycles,
         IReadOnlyList<Stopped> Stops,
         IReadOnlyList<IdTexts.Named> Named,
-        IReadOnlyList<TakenOut>? TakenOut = null)
+        IReadOnlyList<WaveRecord>? Waves = null)
     {
         /// <summary>Whether any cycle's deviations have something wrong with them, which its pull request check refuses.</summary>
         public bool Unsound => Cycles.Any(cycle => cycle.Report is { } report && report.Deviations.Problems.Count > 0);
@@ -117,7 +117,7 @@ public static class RunReport
 
         if (report.Record is { } record)
         {
-            text.Append(CultureInfo.InvariantCulture, $" {record.Waves.Count} of {record.Limit} wave{(record.Limit == 1 ? string.Empty : "s")} taken, under approval: {SolutionDocument.NameOf(record.Approval)}.");
+            text.Append(CultureInfo.InvariantCulture, $" {record.Waves.Count} wave{(record.Waves.Count == 1 ? string.Empty : "s")}, under approval: {SolutionDocument.NameOf(record.Approval)}.");
         }
 
         text.Append("\n\n");
@@ -155,19 +155,6 @@ public static class RunReport
                 }
             }
 
-            if (AddFix.Lines(series) is { Count: > 0 } fixes)
-            {
-                text.Append("### Added by the series\n\n");
-                text.Append("A test that passed in one recorded run and failed in another stopped a wave's evidence, so the series fixed it first, in a cycle of its own, and held what it stopped until the fix passed (D-232).\n\n");
-
-                foreach (string line in fixes)
-                {
-                    text.Append("- " + line + "\n");
-                }
-
-                text.Append('\n');
-            }
-
             if (report.Cycles.Any(cycle => !shown.Contains(cycle.Id)))
             {
                 text.Append("### Not in a recorded wave\n\n");
@@ -179,14 +166,51 @@ public static class RunReport
             Cycle(text, cycle, report.Run);
         }
 
-        if (report.TakenOut is { Count: > 0 } taken)
+        IReadOnlyList<WaveRecord> waves = report.Waves ?? [];
+        string In(WaveRecord wave) => report.Run == RunKind.Series ? " (wave " + wave.Id + ")" : string.Empty;
+
+        if (waves.Any(wave => wave.Opened.Count > 0))
+        {
+            text.Append("### Blockers found\n\n");
+            text.Append("Work no cycle covered, found while building: each was written as a successor and the cycle it held up was parked on it, to be built in a wave of its own first (D-235).\n\n");
+
+            foreach (WaveRecord wave in waves)
+            {
+                foreach (Opened blocker in wave.Opened)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"- successor:{blocker.Successor}{In(wave)}: {blocker.For} waits on it.\n");
+                }
+            }
+
+            text.Append('\n');
+        }
+
+        if (waves.Any(wave => wave.TakenOut.Count > 0))
         {
             text.Append("### Taken out\n\n");
             text.Append("Each did not pass, or did not merge cleanly with the suite green on the result, so it was left out of this pull request rather than holding the rest back (D-235). Its work is on its own branch, to start a wave or a series from later.\n\n");
 
-            foreach (TakenOut cycle in taken)
+            foreach (WaveRecord wave in waves)
             {
-                text.Append(CultureInfo.InvariantCulture, $"- {cycle.Cycle}{(report.Run == RunKind.Series ? ", wave " + cycle.Wave.ToString(CultureInfo.InvariantCulture) : string.Empty)}: {cycle.Reason} Branch: {cycle.Branch}{(cycle.Pushed ? ", pushed" : ", on this machine only")}.\n");
+                foreach (TakenOut cycle in wave.TakenOut)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"- {cycle.Cycle}{In(wave)}: {cycle.Reason} Branch: {cycle.Branch}{(cycle.Pushed ? ", pushed" : ", on this machine only")}.\n");
+                }
+            }
+
+            text.Append('\n');
+        }
+
+        if (waves.Any(wave => wave.Stopped.Count > 0))
+        {
+            text.Append("### Needs a person\n\n");
+
+            foreach (WaveRecord wave in waves)
+            {
+                foreach (Runs.Stopped stopped in wave.Stopped)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"- {stopped.Item}{In(wave)}: {stopped.Reason}\n");
+                }
             }
 
             text.Append('\n');
@@ -269,13 +293,20 @@ public static class RunReport
                     return read.ToResult<Response>();
                 }
 
-                record = read.Value.Resolved(await ReadSuccessors.Starts(root, cancellationToken).ConfigureAwait(false));
+                record = read.Value;
             }
 
-            IReadOnlyList<TakenOut> taken = record?.TakenOut
-                ?? (request.Run == RunKind.Wave ? (await WaveRecord.Read(root, request.Id, cancellationToken).ConfigureAwait(false)).ValueOrDefault?.TakenOut : null)
-                ?? [];
-            HashSet<string> leaving = new(taken.Select(cycle => cycle.Cycle), StringComparer.Ordinal);
+            List<WaveRecord> waves = [];
+
+            foreach (string wave in request.Run == RunKind.Wave ? [request.Id] : (record?.Waves ?? []).Select(entry => entry.Wave).OfType<string>())
+            {
+                if ((await WaveRecord.Read(root, wave, cancellationToken).ConfigureAwait(false)).ValueOrDefault is { } read)
+                {
+                    waves.Add(read);
+                }
+            }
+
+            HashSet<string> leaving = new(waves.SelectMany(wave => wave.TakenOut).Select(cycle => cycle.Cycle), StringComparer.Ordinal);
             List<Entry> entries = [];
 
             foreach (CycleId id in VerifyChain.ChangedCycles(request.Changed))
@@ -308,7 +339,7 @@ public static class RunReport
                     .Select(entry => new Stopped(entry.Id, entry.Outcome, HeldBack(backlog, entry.Id))));
             }
 
-            Response report = new(request.Run, request.Id, record, entries, stops, [], taken);
+            Response report = new(request.Run, request.Id, record, entries, stops, [], waves);
 
             Result<IdTexts.Response> named = await mediator
                 .Send<IdTexts.Query, IdTexts.Response>(new IdTexts.Query(IdTexts.Find(Body(report))), cancellationToken)

@@ -797,14 +797,14 @@ public sealed class PluginTests
     }
 
     [TestMethod]
-    public void The_series_process_is_allowed_every_skill_the_series_playbook_reaches()
+    public void A_wave_steps_process_is_allowed_the_wave_playbook_and_every_skill_it_reaches()
     {
-        // `sdlc series run` names the skills the series' headless process may run, as `sdlc build` does, and one left
-        // off is refused with nobody to ask. The series plans as well as builds, so its list is the planning skills and
-        // the build's together -- read from the kinds table, transitively, so it moves when a playbook does.
+        // A wave names the skills each of its unattended steps may run, as `sdlc build` does, and one left off is
+        // refused with nobody to ask (D-234). Its steps plan, so its list is the wave playbook and every skill it reaches
+        // -- read from the kinds table, transitively, so it moves when a playbook does.
         var edges = Kinds().ToDictionary(entry => entry.Key, entry => RunsCell(entry.Value.Runs).ToArray(), StringComparer.Ordinal);
-        HashSet<string> reached = new(StringComparer.Ordinal);
-        Stack<string> pending = new(["series"]);
+        HashSet<string> reached = new(StringComparer.Ordinal) { "wave" };
+        Stack<string> pending = new(["wave"]);
 
         while (pending.TryPop(out string? at))
         {
@@ -817,7 +817,7 @@ public sealed class PluginTests
             }
         }
 
-        CollectionAssert.AreEquivalent(reached.ToList(), Sdlc.Core.Series.SeriesRun.Skills.ToList());
+        CollectionAssert.AreEquivalent(reached.ToList(), Sdlc.Core.Runs.WaveSteps.Skills.ToList());
     }
 
     // The skills a Runs cell names; none for a single skill's dash.

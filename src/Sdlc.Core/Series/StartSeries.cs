@@ -13,11 +13,9 @@ namespace Sdlc.Core.Series;
 /// repository, with its record written and committed there.
 /// </summary>
 /// <remarks>
-/// <para><strong>A series stops at a number of waves or an empty backlog, whichever comes first.</strong> The person
-/// states the number when they start it; an open-ended run is spend nobody chose, so there is no default.</para>
-/// <para><strong>A wave takes a few items, never the whole backlog</strong> (D-228). Every item is planned and built
-/// before the next wave, so the waves times the wave size is the most a series can take on; given no size, it is
-/// <see cref="SeriesRecord.DefaultWaveSize"/>.</para>
+/// <para><strong>A series takes on its list and nothing else</strong> (D-231, D-236). The list is worked out and frozen
+/// as it starts and printed with its size before anything runs: that is what the person agrees to, and the series ends
+/// when nothing on it can be worked unattended. How many waves that takes follows from what waits on what.</para>
 /// <para><strong>What it may do follows the approval setting, read once, here.</strong> Under <c>approval: none</c> it
 /// plans and builds wave after wave; under <c>approval: required</c> it builds only cycles a person already approved,
 /// because planning past that point would break the guarantee the setting exists for.</para>
@@ -35,10 +33,8 @@ public static class StartSeries
     }
 
     /// <summary>Asks for a series to start.</summary>
-    /// <param name="Waves">How many waves it may run, at least one.</param>
-    /// <param name="WaveSize">How many items one wave may take, at least one.</param>
-    /// <param name="Parallel">How many of a wave's cycles build at once, at least one (D-236).</param>
-    public sealed record Command(int Waves, int WaveSize = SeriesRecord.DefaultWaveSize, int Parallel = Runs.WaveRecord.DefaultParallel) : IRequest<Response>;
+    /// <param name="Buffer">The cycle buffer it hands each wave: the most cycles in progress at once, at least one (D-236).</param>
+    public sealed record Command(int Buffer = Runs.WaveRecord.DefaultBuffer) : IRequest<Response>;
 
     /// <summary>The series started.</summary>
     /// <param name="Id">Its id.</param>
@@ -62,7 +58,7 @@ public static class StartSeries
         return string.Create(
             CultureInfo.InvariantCulture,
             $"""
-            Started series {started.Id} on {started.Branch}, from {started.From}, in {started.Worktree}: at most {started.Record.Limit} wave{(started.Record.Limit == 1 ? string.Empty : "s")} of at most {started.Record.WaveSize} item{(started.Record.WaveSize == 1 ? string.Empty : "s")} each, one wave after another, {started.Record.Parallel} cycle{(started.Record.Parallel == 1 ? string.Empty : "s")} of a wave building at once.
+            Started series {started.Id} on {started.Branch}, from {started.From}, in {started.Worktree}: wave after wave until nothing on its list can be worked unattended, each wave with at most {started.Record.Buffer} cycle{(started.Record.Buffer == 1 ? string.Empty : "s")} in progress at once.
             The solution declares {does}
             Next: 'sdlc series run {started.Id} --solution "{started.Worktree}"' starts its own process there; it ends in one pull request.
 
@@ -75,25 +71,11 @@ public static class StartSeries
         {
             ArgumentNullException.ThrowIfNull(request);
 
-            if (request.Waves < 1)
+            if (request.Buffer < 1)
             {
                 return Result.Fail<Response>(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"A series runs at least one wave, and {request.Waves} is not one. Say how many it may run, as in 'sdlc series start --waves 3': it stops there or when nothing is ready, whichever comes first."));
-            }
-
-            if (request.WaveSize < 1)
-            {
-                return Result.Fail<Response>(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"A wave takes at least one item, and {request.WaveSize} is not one. Leave --wave-size out for {SeriesRecord.DefaultWaveSize}, or name a number, as in 'sdlc series start --waves 3 --wave-size 2'."));
-            }
-
-            if (request.Parallel < 1)
-            {
-                return Result.Fail<Response>(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"A wave builds at least one cycle at a time, and {request.Parallel} is not one. Leave --parallel out for {Runs.WaveRecord.DefaultParallel}, or name a number, as in 'sdlc series start --waves 3 --parallel 1'."));
+                    $"A wave has at least one cycle in progress at a time, and {request.Buffer} is not one. Leave --buffer out for {Runs.WaveRecord.DefaultBuffer}, or name a number, as in 'sdlc series start --buffer 1'."));
             }
 
             string root = solution.Path;
@@ -126,7 +108,7 @@ public static class StartSeries
                 return opened.ToResult<Response>();
             }
 
-            var record = SeriesRecord.Start(id, clock.GetUtcNow(), request.Waves, approval, request.WaveSize, request.Parallel);
+            var record = SeriesRecord.Start(id, clock.GetUtcNow(), approval, request.Buffer);
             string path = SeriesRecord.PathIn(worktree, id);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             await File.WriteAllTextAsync(path, record.Write(), cancellationToken).ConfigureAwait(false);
@@ -134,7 +116,7 @@ public static class StartSeries
             Result committed = repository.Commit(
                 worktree,
                 [SeriesRecord.RelativeDirectory(id) + "/" + SeriesRecord.FileName],
-                string.Create(CultureInfo.InvariantCulture, $"Start a series of {request.Waves} wave{(request.Waves == 1 ? string.Empty : "s")} of {request.WaveSize}"));
+                string.Create(CultureInfo.InvariantCulture, $"Start series {id}"));
 
             return committed.IsFailed
                 ? committed

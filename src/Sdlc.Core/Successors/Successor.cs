@@ -72,6 +72,10 @@ public sealed record SuccessorReference(CycleId? Cycle, string? Slug)
 /// The day a person put it on hold, when they did (D-220): wanted, not now. A held successor never comes ready, so
 /// nothing unattended starts it; a person starting it is what lifts the hold.
 /// </param>
+/// <param name="Blocks">
+/// The cycles that wait on it, when a wave found it while building them (D-235): work no cycle covered, which a
+/// blocked cycle needs first. It waits on nothing, so it is ready at once, and the cycles it names are parked on it.
+/// </param>
 public sealed record Successor(
     string Slug,
     string? Headline,
@@ -81,7 +85,8 @@ public sealed record Successor(
     string Outcome,
     string Why,
     string? Framework = null,
-    DateOnly? Held = null)
+    DateOnly? Held = null,
+    IReadOnlyList<CycleId>? Blocks = null)
 {
     /// <summary>The directory under <c>.sdlc/</c> that holds the successors.</summary>
     public const string DirectoryName = "successors";
@@ -91,7 +96,7 @@ public sealed record Successor(
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
 
-    private static readonly string[] _keys = ["succeeds", "sliced_from", "mirror", "framework", "held"];
+    private static readonly string[] _keys = ["succeeds", "blocks", "sliced_from", "mirror", "framework", "held"];
 
     /// <summary>
     /// Where a solution's successors live, relative to its root and forward-slashed.
@@ -175,17 +180,32 @@ public sealed record Successor(
         {
             problems.Add(string.Create(
                 CultureInfo.InvariantCulture,
-                $"'{key}' is not a key a successor carries. It carries succeeds:, sliced_from:, mirror:, framework: and held:."));
+                $"'{key}' is not a key a successor carries. It carries succeeds:, blocks:, sliced_from:, mirror:, framework: and held:."));
         }
 
         List<SuccessorReference> succeeds = [];
+        List<CycleId> blocks = [];
         string? waits = Value(keys.Value, "succeeds");
 
-        if (waits is null)
+        foreach (string entry in (Value(keys.Value, "blocks") ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            problems.Add("succeeds: is missing or empty. A successor names what it waits for -- cycle ids, or successor:<slug> -- or it is a cycle of its own.");
+            if (CycleId.TryParse(entry, out CycleId? blocked))
+            {
+                blocks.Add(blocked.Value);
+            }
+            else
+            {
+                problems.Add(string.Create(CultureInfo.InvariantCulture, $"'{entry}' in blocks: is not a cycle id."));
+            }
         }
-        else
+
+        // A successor waits on something, or blocks something a wave found it holding up (D-235): one with neither is a
+        // cycle of its own.
+        if (waits is null && blocks.Count == 0)
+        {
+            problems.Add("succeeds: is missing or empty. A successor names what it waits for -- cycle ids, or successor:<slug> -- or, written by a wave, the cycles it blocks in blocks:; with neither it is a cycle of its own.");
+        }
+        else if (waits is not null)
         {
             foreach (string entry in waits.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
@@ -251,7 +271,8 @@ public sealed record Successor(
                 outcome,
                 why,
                 Value(keys.Value, "framework"),
-                held));
+                held,
+                blocks.Count == 0 ? null : blocks));
     }
 
     private static string? Value(IReadOnlyDictionary<string, string?> keys, string key) =>

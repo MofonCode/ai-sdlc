@@ -79,6 +79,7 @@ public static class SdlcServices
         services.TryAddSingleton<ITracker, CliTracker>();
         services.TryAddSingleton<IAgentProcess, CliAgentProcess>();
         services.TryAddSingleton<ISuiteRunner, DotnetSuiteRunner>();
+        services.TryAddSingleton<IWaveRunner, NoWaveRunner>();
         services.TryAddSingleton<IBranchPolicies, CliBranchPolicies>();
 
         // Operate's store and the tracker it files into, both through the platforms' CLIs (D-89).
@@ -183,20 +184,18 @@ public static class SdlcServices
         // A series: wave after wave into one branch, ending in one pull request, and the one report a run of several
         // cycles ends on, a wave's or a series'.
         services.AddStartSeriesRequestHandler();
-        services.AddNextWaveRequestHandler();
-        services.AddAddFixRequestHandler();
         services.AddSeriesScopeRequestHandler();
         services.AddSeriesStatusRequestHandler();
-        services.AddSeriesRunRequestHandler();
         services.AddRunReportRequestHandler();
 
         // A run's cycles built side by side and merged into its branch one at a time, each merge tested where it lands,
         // by the binary rather than an agent (D-234).
         services.AddMergeIntoRunRequestHandler();
-        services.AddWaveBuildRequestHandler();
         services.AddDriveSeriesRequestHandler();
-        services.AddDriveWaveRequestHandler();
         services.AddRunPullRequestRequestHandler();
+        services.AddRunWaveRequestHandler();
+        services.AddWaveStepsRequestHandler();
+        services.AddWaveDeferRequestHandler();
 
         // The reading halves. A constraint stops a cycle doing something; a decision stops it
         // re-deciding something, and a theme stops it inventing a colour. All three are rendered on

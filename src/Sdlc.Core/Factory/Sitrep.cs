@@ -217,7 +217,7 @@ public static class Sitrep
                     ? Series.SeriesRecord.Parse(json, folder + Series.SeriesRecord.FileName).ValueOrDefault
                     : null;
 
-                runs.Add(new Run(kind, id, name, record?.Waves.Count, record?.Limit, repository.PathExistsAt(root, name, folder + Series.SeriesRecord.AbandonedFileName)));
+                runs.Add(new Run(kind, id, name, record?.Waves.Count, null, repository.PathExistsAt(root, name, folder + Series.SeriesRecord.AbandonedFileName)));
             }
 
             return [.. runs.OrderBy(run => run.Id, StringComparer.Ordinal)];

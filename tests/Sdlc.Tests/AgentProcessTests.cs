@@ -166,7 +166,7 @@ public sealed class AgentProcessTests
         CollectionAssert.AreEqual(new[] { "Bash(docker build)", "Bash(docker build *)" }, BuildRun.RulesFor("docker build").ToList());
         CollectionAssert.AreEqual(new[] { "Bash(pwsh *)" }, BuildRun.RulesFor("pwsh").ToList());
 
-        IReadOnlyList<string> series = SeriesRun.ArgumentsFor("s1", "/plugin", ["docker build"]);
+        IReadOnlyList<string> series = Sdlc.Core.Runs.WaveSteps.ArgumentsFor("/sdlc:wave w1 --unattended --step plan --item successor:totals", "/plugin", ["docker build"]);
         CollectionAssert.Contains(series.ToList(), "Bash(docker build *)");
         Assert.IsFalse(series.Contains("Bash(docker *)"));
     }
@@ -175,7 +175,7 @@ public sealed class AgentProcessTests
     public void A_build_and_a_series_answer_in_json_named_before_their_tools()
     {
         // D-224: the answer carries what the host refused; the tools stay last, because the option takes every word after it.
-        foreach (IReadOnlyList<string> arguments in new[] { BuildRun.ArgumentsFor(Cycle(), "/plugin"), SeriesRun.ArgumentsFor("s1", "/plugin") })
+        foreach (IReadOnlyList<string> arguments in new[] { BuildRun.ArgumentsFor(Cycle(), "/plugin"), Sdlc.Core.Runs.WaveSteps.ArgumentsFor("/sdlc:wave w1 --unattended --step plan --item successor:totals", "/plugin") })
         {
             int format = arguments.ToList().IndexOf("--output-format");
             Assert.IsTrue(format > 0);

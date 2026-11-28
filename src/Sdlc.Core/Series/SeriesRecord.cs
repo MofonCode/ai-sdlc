@@ -28,23 +28,16 @@ public enum SeriesItemKind
 /// <param name="Cycle">The cycle it is, once known: a successor's is resolved when its intent records it as the lead.</param>
 public sealed record SeriesItem(SeriesItemKind Kind, string Ref, string? Cycle);
 
-/// <summary>One wave of a series: what was ready against the series branch when it started.</summary>
+/// <summary>One wave of a series: the wave it started, and what that wave carried once it finished.</summary>
 /// <param name="Number">Its number, from one.</param>
-/// <param name="Started">When it was taken.</param>
-/// <param name="Items">What it took.</param>
-/// <param name="Done">
-/// When the series recorded it built, through <c>sdlc series wave --done</c>, or null while it is open: a series that
-/// stopped partway through it finishes it before the next is taken (D-230).
+/// <param name="Started">When it was started.</param>
+/// <param name="Items">
+/// What the wave carried, each with its cycle, copied from the wave's own record once it finished: the series' summary of
+/// it, and what says which cycles the series ran. Empty while the wave runs.
 /// </param>
-/// <param name="Size">
-/// How many items it could take, set from the series' wave size when it was taken: the wave owns its own limits (D-236).
-/// Null for a wave recorded before the key existed.
-/// </param>
-/// <param name="Parallel">
-/// How many of its cycles build at once, set from the series' setting when it was taken (D-236). Null for a wave recorded
-/// before the key existed, which built one after another.
-/// </param>
-public sealed record SeriesWave(int Number, DateTimeOffset Started, IReadOnlyList<SeriesItem> Items, DateTimeOffset? Done = null, int? Size = null, int? Parallel = null);
+/// <param name="Done">When it finished and was merged into the series, or null while it runs or stopped partway.</param>
+/// <param name="Wave">The wave's id; its branch is <c>wave/&lt;id&gt;</c> and its record <c>.sdlc/waves/&lt;id&gt;/wave.json</c>. Null for a wave a series recorded before waves had records of their own.</param>
+public sealed record SeriesWave(int Number, DateTimeOffset Started, IReadOnlyList<SeriesItem> Items, DateTimeOffset? Done = null, string? Wave = null);
 
 /// <summary>One item on a series' list: what it may take, frozen when it starts (D-231).</summary>
 /// <param name="Kind">What starts it.</param>
@@ -53,17 +46,16 @@ public sealed record SeriesWave(int Number, DateTimeOffset Started, IReadOnlyLis
 public sealed record SeriesScopeItem(SeriesItemKind Kind, string Ref, int Wave);
 
 /// <summary>
-/// A series' own record, <c>.sdlc/series/&lt;id&gt;/series.json</c>: its wave limit, how many items a wave may take,
-/// the approval setting it started under, its list, and what each wave took.
+/// A series' own record, <c>.sdlc/series/&lt;id&gt;/series.json</c>: the approval setting it started under, its list,
+/// its cycle buffer, and each wave it started (D-234).
 /// </summary>
 /// <remarks>
 /// <para><strong>Written only by the binary</strong>, committed on the series branch, so it reaches the integration
 /// branch with the cycles it ran. It is a grouping, never a merged record: each cycle keeps its own folder, rounds,
-/// verification and commits.</para>
-/// <para><strong>Membership lives here, not in each intent.</strong> A <c>series:</c> key would change the shape of
-/// a planning document the rounds hash, for a fact about the run rather than the intent. So a successor item names its
-/// slug, and its cycle is resolved from the intent that records <c>lead: successor:&lt;slug&gt;</c> whenever the binary
-/// reads the record through <c>sdlc series wave</c> or <c>sdlc series status</c>.</para>
+/// verification and commits, and each wave its own record.</para>
+/// <para><strong>A series orchestrates waves, never cycles.</strong> It starts each wave and hands it the list as its
+/// pool; the wave chooses from it. When the wave finishes, the series merges it, tests the result, and copies what it
+/// carried into its entry here, so membership lives in this one file.</para>
 /// <para><strong>One abandonment covers every cycle that exists only in the series.</strong> A person who rejects the
 /// series writes <c>abandoned.md</c> beside this file, and each cycle the record lists that the series opened reads as
 /// abandoned, so a harvest can still learn from what was rejected. A cycle the series took from the integration branch
@@ -73,35 +65,16 @@ public sealed record SeriesScopeItem(SeriesItemKind Kind, string Ref, int Wave);
 /// </remarks>
 /// <param name="Id">The series' id, shaped as a cycle id.</param>
 /// <param name="Started">When it started.</param>
-/// <param name="Limit">How many waves it may run.</param>
 /// <param name="Approval">The approval setting <c>solution.md</c> declared when it started.</param>
-/// <param name="Waves">Each wave taken, in order.</param>
-/// <param name="WaveSize">
-/// How many items one wave may take; what is ready past it waits for the next wave (D-228). A record written before the
-/// key existed reads as <see cref="DefaultWaveSize"/>.
-/// </param>
+/// <param name="Waves">Each wave started, in order.</param>
 /// <param name="Scope">
-/// Its list: everything it may take, in the order it takes them, frozen when it starts (D-231). Each wave takes from it
-/// what is ready, so no item outside it is ever taken. Null for a record written before the key existed, or before the
-/// list was frozen: such a series takes whatever is ready, as it did.
+/// Its list: everything it may take, frozen when it starts (D-231), handed to each wave as its pool. A blocker a wave
+/// writes joins it, because a cycle on it waits on that blocker. Null before the list was frozen.
 /// </param>
-/// <param name="Fixes">
-/// Each fix the series added to itself, in the order added: a fault that stopped a wave's evidence, fixed in a cycle of
-/// its own at the head of that wave (D-232). Empty for a record written before the key existed.
-/// </param>
-/// <param name="Parallel">
-/// How many cycles each wave builds at once, which each wave copies when it is taken (D-236). A record written before
-/// the key existed reads as <see cref="Runs.WaveRecord.DefaultParallel"/>.
-/// </param>
-/// <param name="TakenOut">
-/// Each cycle a wave took out rather than merge, in the order it did (D-235). Empty for a record written before the key
-/// existed.
-/// </param>
-public sealed record SeriesRecord(string Id, DateTimeOffset Started, int Limit, ApprovalRequirement Approval, IReadOnlyList<SeriesWave> Waves, int WaveSize = SeriesRecord.DefaultWaveSize, IReadOnlyList<SeriesScopeItem>? Scope = null, IReadOnlyList<SeriesFix>? Fixes = null, int Parallel = Runs.WaveRecord.DefaultParallel, IReadOnlyList<Runs.TakenOut>? TakenOut = null)
+/// <param name="Buffer">The cycle buffer it hands each wave (D-236).</param>
+/// <param name="Stopped">Why it stopped before its pull request, or null.</param>
+public sealed record SeriesRecord(string Id, DateTimeOffset Started, ApprovalRequirement Approval, IReadOnlyList<SeriesWave> Waves, IReadOnlyList<SeriesScopeItem>? Scope = null, int Buffer = Runs.WaveRecord.DefaultBuffer, string? Stopped = null)
 {
-    /// <summary>How many items a wave takes when the person starting the series names no number.</summary>
-    public const int DefaultWaveSize = 3;
-
     /// <summary>The directory every series' folder is in, inside the framework's.</summary>
     public const string DirectoryName = "series";
 
@@ -117,10 +90,6 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, int Limit, 
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
     };
-
-    /// <summary>Whether every wave it may run has been taken.</summary>
-    [JsonIgnore]
-    public bool Finished => Waves.Count >= Limit;
 
     /// <summary>A series' folder, relative to the root with forward slashes.</summary>
     /// <param name="id">The series.</param>
@@ -141,16 +110,14 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, int Limit, 
     public static string AbandonedPathIn(string solutionRoot, string id) =>
         Path.Combine(solutionRoot, Cycle.SdlcDirectoryName, DirectoryName, id, AbandonedFileName);
 
-    /// <summary>A series that has taken no wave yet.</summary>
+    /// <summary>A series that has started no wave yet.</summary>
     /// <param name="id">Its id.</param>
     /// <param name="started">When it started.</param>
-    /// <param name="limit">How many waves it may run.</param>
     /// <param name="approval">The approval setting it starts under.</param>
-    /// <param name="waveSize">How many items one wave may take.</param>
-    /// <param name="parallel">How many cycles each wave builds at once.</param>
+    /// <param name="buffer">The cycle buffer it hands each wave.</param>
     /// <returns>The record.</returns>
-    public static SeriesRecord Start(string id, DateTimeOffset started, int limit, ApprovalRequirement approval, int waveSize = DefaultWaveSize, int parallel = Runs.WaveRecord.DefaultParallel) =>
-        new(id, started, limit, approval, [], waveSize, Parallel: parallel);
+    public static SeriesRecord Start(string id, DateTimeOffset started, ApprovalRequirement approval, int buffer = Runs.WaveRecord.DefaultBuffer) =>
+        new(id, started, approval, [], Buffer: Math.Max(1, buffer));
 
     /// <summary>Reads a record's text.</summary>
     /// <param name="json">The text.</param>
@@ -169,14 +136,12 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, int Limit, 
                 return Result.Fail<SeriesRecord>(source + ": the series record names no series.");
             }
 
-            // An absent list is an empty one, and an absent wave size the default, so a record written before a key
-            // existed still reads.
+            // An absent list is an empty one, and an absent buffer the default, so a record written before a key existed
+            // still reads; keys an older release wrote are left unread.
             return Result.Ok(read with
             {
                 Waves = [.. (read.Waves ?? []).Select(wave => wave with { Items = wave.Items ?? [] })],
-                WaveSize = read.WaveSize < 1 ? DefaultWaveSize : read.WaveSize,
-                Parallel = read.Parallel < 1 ? Runs.WaveRecord.DefaultParallel : read.Parallel,
-                Fixes = read.Fixes is null ? null : [.. read.Fixes.Select(fix => fix with { Holds = fix.Holds ?? [] })],
+                Buffer = read.Buffer < 1 ? Runs.WaveRecord.DefaultBuffer : read.Buffer,
             });
         }
         catch (JsonException error)
@@ -203,12 +168,12 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, int Limit, 
     /// <returns>Its JSON.</returns>
     public string Write() => JsonSerializer.Serialize(this, _options) + "\n";
 
-    /// <summary>The record with a wave added.</summary>
-    /// <param name="started">When the wave was taken.</param>
-    /// <param name="items">What it took.</param>
+    /// <summary>The record with a wave started.</summary>
+    /// <param name="started">When.</param>
+    /// <param name="wave">The wave's id.</param>
     /// <returns>The new record.</returns>
-    public SeriesRecord WithWave(DateTimeOffset started, IReadOnlyList<SeriesItem> items) =>
-        this with { Waves = [.. Waves, new SeriesWave(Waves.Count + 1, started, items, Size: WaveSize, Parallel: Parallel)] };
+    public SeriesRecord WithWave(DateTimeOffset started, string wave) =>
+        this with { Waves = [.. Waves, new SeriesWave(Waves.Count + 1, started, [], Wave: wave)] };
 
     /// <summary>What names an item on a series' list or in a wave, the way the backlog names it.</summary>
     /// <param name="kind">What starts it.</param>
@@ -222,54 +187,21 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, int Limit, 
     /// <returns>The new record.</returns>
     public SeriesRecord WithScope(IReadOnlyList<SeriesScopeItem> scope) => this with { Scope = scope };
 
-    /// <summary>
-    /// The record with a fix added to itself (D-232): its successor first in the last wave, and first on the list, so
-    /// the wave builds it before anything it holds.
-    /// </summary>
-    /// <param name="fix">The fix, whose <see cref="SeriesFix.Wave"/> is the last wave's number.</param>
-    /// <returns>The new record; the same one when it has no wave.</returns>
-    public SeriesRecord WithFix(SeriesFix fix)
-    {
-        ArgumentNullException.ThrowIfNull(fix);
-
-        if (Waves.Count == 0)
-        {
-            return this;
-        }
-
-        SeriesWave last = Waves[^1];
-
-        return this with
-        {
-            Waves = [.. Waves.Take(Waves.Count - 1), last with { Items = [new SeriesItem(SeriesItemKind.Successor, fix.Successor, null), .. last.Items] }],
-            Scope = Scope is null ? null : [new SeriesScopeItem(SeriesItemKind.Successor, fix.Successor, last.Number), .. Scope],
-            Fixes = [.. Fixes ?? [], fix],
-        };
-    }
-
-    /// <summary>The record with cycles its last wave took out (D-235).</summary>
-    /// <param name="taken">What was taken out.</param>
-    /// <returns>The new record.</returns>
-    public SeriesRecord WithTakenOut(IReadOnlyList<Runs.TakenOut> taken)
-    {
-        ArgumentNullException.ThrowIfNull(taken);
-
-        return taken.Count == 0 ? this : this with { TakenOut = [.. TakenOut ?? [], .. taken] };
-    }
-
-    /// <summary>What the series took out of a cycle, when it took it out (D-235).</summary>
-    /// <param name="cycle">The cycle's id.</param>
-    /// <returns>The record of it, or null.</returns>
-    public Runs.TakenOut? TakenOutOf(string? cycle) =>
-        cycle is null ? null : TakenOut?.LastOrDefault(taken => string.Equals(taken.Cycle, cycle, StringComparison.Ordinal));
-
-    /// <summary>The record with its last wave recorded built.</summary>
+    /// <summary>The record with its last wave merged, and what that wave carried copied in.</summary>
     /// <param name="done">When.</param>
+    /// <param name="items">What the wave carried, each with its cycle.</param>
     /// <returns>The new record, the same one when it has no wave or its last is already done.</returns>
-    public SeriesRecord WithWaveDone(DateTimeOffset done) =>
+    public SeriesRecord WithWaveDone(DateTimeOffset done, IReadOnlyList<SeriesItem> items) =>
         Waves.Count == 0 || Waves[^1].Done is not null
             ? this
-            : this with { Waves = [.. Waves.Take(Waves.Count - 1), Waves[^1] with { Done = done }] };
+            : this with { Waves = [.. Waves.Take(Waves.Count - 1), Waves[^1] with { Done = done, Items = items }] };
+
+    /// <summary>The record with what each wave was handed to take from: its list, and every blocker a wave wrote for a cycle on it.</summary>
+    /// <param name="blockers">The keys of the blockers its waves wrote, as <c>successor:&lt;slug&gt;</c>.</param>
+    /// <param name="cycles">Every cycle its waves carried, which stays its to take back once parked.</param>
+    /// <returns>The pool's keys.</returns>
+    public IReadOnlyList<string> Pool(IEnumerable<string> blockers, IEnumerable<string> cycles) =>
+        [.. (Scope ?? []).Select(item => KeyOf(item.Kind, item.Ref)).Concat(blockers).Concat(cycles).Distinct(StringComparer.Ordinal)];
 
     /// <summary>The record with each successor item's cycle filled in from the intents that record it as their lead.</summary>
     /// <remarks>

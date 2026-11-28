@@ -122,7 +122,7 @@ public static class SitrepRenderer
                     ? "a series a person rejected -> `/sdlc:harvest` learns from its cycles, and closing them removes the branch from this page"
                     : string.Create(
                         CultureInfo.InvariantCulture,
-                        $"a series, {(run.Waves is { } waves && run.Limit is { } limit ? $"{waves} of {limit} waves taken" : "its record not read")} -> `sdlc series status {run.Id}` in its worktree; its one pull request is where a person accepts it");
+                        $"a series, {(run.Waves is { } waves ? $"{waves} wave{(waves == 1 ? string.Empty : "s")} so far" : "its record not read")} -> `sdlc series status {run.Id}` in its worktree; its one pull request is where a person accepts it");
 
             output.AppendLine(string.Create(CultureInfo.InvariantCulture, $"- `{run.Branch}` - {what}"));
         }

@@ -77,13 +77,6 @@ public static class SeriesScope
             }
         }
 
-        if (frozen.Left > 0)
-        {
-            text.AppendLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"{frozen.Left} more {(frozen.Left == 1 ? "is" : "are")} past what {record.Limit} wave{(record.Limit == 1 ? string.Empty : "s")} of {record.WaveSize} can take: a later series takes {(frozen.Left == 1 ? "it" : "them")}."));
-        }
-
         if (frozen.Outside > 0)
         {
             text.AppendLine(string.Create(
@@ -168,10 +161,11 @@ public static class SeriesScope
     }
 
     /// <summary>
-    /// The list: what the series can reach, in order, each in the first wave its predecessors allow that has room;
-    /// with how many it could reach past what its waves can hold, and how many wait on work it does not carry.
+    /// The list: what the series can reach, in order, each forecast in the wave its predecessors allow -- one past the
+    /// latest wave of anything it waits on -- and how many wait on work it does not carry. The forecast is the
+    /// dependency levels; the waves a series actually runs also take each level's blockers first (D-236).
     /// </summary>
-    internal static Planned Plan(IReadOnlyList<Candidate> candidates, int limit, int waveSize)
+    internal static Planned Plan(IReadOnlyList<Candidate> candidates)
     {
         // Reachable: ready now, or waiting only on what is reachable.
         HashSet<string> reachable = new(StringComparer.Ordinal);
@@ -187,31 +181,22 @@ public static class SeriesScope
         }
 
         Dictionary<string, int> wave = new(StringComparer.Ordinal);
-        int[] filled = new int[limit + 2];
         List<SeriesScopeItem> items = [];
 
-        foreach (Candidate candidate in candidates.Where(candidate => reachable.Contains(candidate.Key)))
+        for (bool placed = true; placed;)
         {
-            // One whose predecessor did not fit does not fit either.
-            if (!candidate.WaitsOn.All(wave.ContainsKey))
+            placed = false;
+
+            foreach (Candidate candidate in candidates.Where(candidate => reachable.Contains(candidate.Key) && !wave.ContainsKey(candidate.Key) && candidate.WaitsOn.All(wave.ContainsKey)))
             {
-                continue;
+                int number = 1 + candidate.WaitsOn.Select(waited => wave[waited]).DefaultIfEmpty(0).Max();
+                wave[candidate.Key] = number;
+                items.Add(new SeriesScopeItem(candidate.Kind, candidate.Ref, number));
+                placed = true;
             }
-
-            int earliest = 1 + candidate.WaitsOn.Select(waited => wave[waited]).DefaultIfEmpty(0).Max();
-            int placed = Enumerable.Range(earliest, Math.Max(0, limit - earliest + 1)).FirstOrDefault(number => filled[number] < waveSize);
-
-            if (placed == 0)
-            {
-                continue;
-            }
-
-            filled[placed]++;
-            wave[candidate.Key] = placed;
-            items.Add(new SeriesScopeItem(candidate.Kind, candidate.Ref, placed));
         }
 
-        return new Planned(items, reachable.Count - items.Count, candidates.Count - reachable.Count);
+        return new Planned([.. items.OrderBy(item => item.Wave)], 0, candidates.Count - reachable.Count);
     }
 
     /// <summary>The series checked out here, or why this is not a series' branch.</summary>
@@ -316,7 +301,7 @@ public static class SeriesScope
             return candidates.ToResult<Response>();
         }
 
-        Planned planned = Plan(candidates.Value, record.Limit, record.WaveSize);
+        Planned planned = Plan(candidates.Value);
         SeriesRecord frozen = record.WithScope(planned.Items);
         await File.WriteAllTextAsync(SeriesRecord.PathIn(root, record.Id), frozen.Write(), cancellationToken).ConfigureAwait(false);
 

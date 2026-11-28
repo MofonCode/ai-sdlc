@@ -59,7 +59,8 @@ public static class SeriesStatus
     /// <param name="Items">Every item of every wave, in order.</param>
     /// <param name="Forecast">The backlog, judged against the series branch when it exists here.</param>
     /// <param name="Onto">The branch the forecast was judged against, or null for the integration branch.</param>
-    public sealed record Response(SeriesRecord Record, IReadOnlyList<ItemState> Items, ReadSuccessors.Response Forecast, string? Onto);
+    /// <param name="WaveRecords">Each wave's own record, by its id, where the working copy has it.</param>
+    public sealed record Response(SeriesRecord Record, IReadOnlyList<ItemState> Items, ReadSuccessors.Response Forecast, string? Onto, IReadOnlyDictionary<string, Runs.WaveRecord>? WaveRecords = null);
 
     /// <summary>Where one cycle of a run stands, in a word or two: abandoned, built and its outcome, or how far planned.</summary>
     /// <param name="cycle">The cycle.</param>
@@ -145,10 +146,16 @@ public static class SeriesStatus
         string listed = record.Scope is { } list
             ? string.Create(CultureInfo.InvariantCulture, $"; {list.Count(item => taken.Any(entry => entry.Kind == item.Kind && entry.Ref == item.Ref))} of the {list.Count} item{(list.Count == 1 ? string.Empty : "s")} on its list taken")
             : string.Empty;
+        string open = record.Waves.Count > 0 && record.Waves[^1].Done is null ? ", one running or stopped partway" : string.Empty;
 
         text.AppendLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"Series {record.Id}, started {record.Started:yyyy-MM-dd HH:mm} UTC under approval: {SolutionDocument.NameOf(record.Approval)}: {record.Waves.Count} of {record.Limit} wave{(record.Limit == 1 ? string.Empty : "s")} taken{listed}{(record.Finished ? ", finished" : string.Empty)}."));
+            $"Series {record.Id}, started {record.Started:yyyy-MM-dd HH:mm} UTC under approval: {SolutionDocument.NameOf(record.Approval)}: {record.Waves.Count} wave{(record.Waves.Count == 1 ? string.Empty : "s")}{open}{listed}, at most {record.Buffer} cycle{(record.Buffer == 1 ? string.Empty : "s")} of a wave in progress at once."));
+
+        if (record.Stopped is { } why)
+        {
+            text.AppendLine("It stopped: " + why);
+        }
 
         if (record.Scope is { Count: > 0 } scope)
         {
@@ -166,8 +173,10 @@ public static class SeriesStatus
         foreach (SeriesWave wave in record.Waves)
         {
             text.AppendLine();
-            string done = wave.Done is { } at ? string.Create(CultureInfo.InvariantCulture, $", built {at:yyyy-MM-dd HH:mm} UTC") : ", not recorded built";
-            text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Wave {wave.Number}, taken {wave.Started:yyyy-MM-dd HH:mm} UTC{done}:"));
+            Runs.WaveRecord? own = wave.Wave is { } waveId ? status.WaveRecords?.GetValueOrDefault(waveId) : null;
+            string kind = own is null ? string.Empty : KindOf(own.Kind);
+            string done = wave.Done is { } at ? string.Create(CultureInfo.InvariantCulture, $", merged {at:yyyy-MM-dd HH:mm} UTC") : ", not merged yet";
+            text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Wave {wave.Number}{(wave.Wave is null ? string.Empty : " (" + wave.Wave + ")")},{kind} started {wave.Started:yyyy-MM-dd HH:mm} UTC{done}:"));
 
             foreach (ItemState item in status.Items.Where(entry => entry.Wave == wave.Number))
             {
@@ -175,29 +184,30 @@ public static class SeriesStatus
                 string steps = item.Steps.Length > 0 ? " (" + item.Steps + ")" : string.Empty;
                 text.AppendLine("  " + SeriesScope.Named(item.Item.Kind, item.Item.Ref) + cycle + " -- " + item.State + steps);
             }
-        }
 
-        if (AddFix.Lines(record) is { Count: > 0 } fixes)
-        {
-            text.AppendLine();
-            text.AppendLine("Added by the series -- a fault that stopped a wave's evidence, fixed first in a cycle of its own (D-232):");
-
-            foreach (string line in fixes)
+            if (own is null)
             {
-                text.AppendLine("  " + line);
+                continue;
             }
-        }
 
-        if (record.TakenOut is { Count: > 0 } leftOut)
-        {
-            text.AppendLine();
-            text.AppendLine("Taken out -- did not pass or did not merge, left out so the rest could carry on (D-235):");
-
-            foreach (Runs.TakenOut cycle in leftOut)
+            foreach (Runs.Opened blocker in own.Opened)
             {
-                text.AppendLine(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"  wave {cycle.Wave}: {cycle.Cycle} -- {cycle.Reason} Branch: {cycle.Branch}{(cycle.Pushed ? ", pushed" : ", on this machine only")}."));
+                text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  found a blocker: successor:{blocker.Successor}, which {blocker.For} waits on (D-235)"));
+            }
+
+            foreach (Runs.TakenOut cycle in own.TakenOut)
+            {
+                text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  taken out: {cycle.Cycle} -- {cycle.Reason} Branch: {cycle.Branch}{(cycle.Pushed ? ", pushed" : ", on this machine only")}."));
+            }
+
+            foreach (Runs.Stopped stopped in own.Stopped)
+            {
+                text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  needs a person: {stopped.Item} -- {stopped.Reason}"));
+            }
+
+            if (own.Released.Count > 0)
+            {
+                text.AppendLine("  released for a later wave, never started: " + string.Join(", ", own.Released));
             }
         }
 
@@ -208,6 +218,13 @@ public static class SeriesStatus
 
         return text.ToString();
     }
+
+    private static string KindOf(Runs.WaveKind kind) => kind switch
+    {
+        Runs.WaveKind.Blocker => " a blocker wave,",
+        Runs.WaveKind.Work => " a work wave,",
+        _ => " a planned wave,",
+    };
 
     private sealed class Handler(SolutionRoot solution, Mediator mediator, IRepository repository) : IRequestHandler<Query, Response>
     {
@@ -244,20 +261,30 @@ public static class SeriesStatus
             }
 
             SeriesRecord record = read.Value.Resolved(await ReadSuccessors.Starts(root, cancellationToken).ConfigureAwait(false));
-
-            if (!string.Equals(record.Write(), read.Value.Write(), StringComparison.Ordinal))
-            {
-                await File.WriteAllTextAsync(SeriesRecord.PathIn(root, id), record.Write(), cancellationToken).ConfigureAwait(false);
-            }
-
+            Dictionary<string, Runs.WaveRecord> waves = new(StringComparer.Ordinal);
             List<ItemState> items = [];
 
             foreach (SeriesWave wave in record.Waves)
             {
-                foreach (SeriesItem item in wave.Items)
+                // A wave still running keeps its record on its own branch; a merged one's came into the series with it.
+                Runs.WaveRecord? own = null;
+
+                if (wave.Wave is { } waveId)
+                {
+                    string where = repository.Worktrees(root).FirstOrDefault(tree => tree.Branch == RunBranch.NameOf(RunKind.Wave, waveId)).Path ?? root;
+                    own = (await Runs.WaveRecord.Read(where, waveId, cancellationToken).ConfigureAwait(false)).ValueOrDefault
+                        ?? (await Runs.WaveRecord.Read(root, waveId, cancellationToken).ConfigureAwait(false)).ValueOrDefault;
+
+                    if (own is not null)
+                    {
+                        waves[waveId] = own;
+                    }
+                }
+
+                foreach (SeriesItem item in wave.Items.Count > 0 ? wave.Items : own?.Items ?? [])
                 {
                     Cycle? opened = item.Cycle is { } cycle && CycleId.TryParse(cycle, out CycleId? parsed) ? new Cycle(parsed.Value, root) : null;
-                    string state = opened is null ? NextWave.NotStarted : AddFix.StateOf(record, item.Cycle!, StateOf(opened), root, repository);
+                    string state = own is not null ? Runs.RunWave.StateOf(own, item, root) : opened is null ? Runs.RunWave.NotStartedState : StateOf(opened);
                     items.Add(new ItemState(wave.Number, item, state, StepsOf(opened)));
                 }
             }
@@ -271,7 +298,7 @@ public static class SeriesStatus
 
             return forecast.IsFailed
                 ? forecast.ToResult<Response>()
-                : Result.Ok(new Response(record, items, forecast.Value, onto));
+                : Result.Ok(new Response(record, items, forecast.Value, onto, waves));
         }
     }
 }
