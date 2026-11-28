@@ -29,7 +29,7 @@ the next one.
 - **After the merge** — `/sdlc:harvest` takes back what completed cycles settled, one aspect at a time, then closes them — `guides/harvesting-the-cycles.md`; `sdlc tidy` for the worktrees and branches left over
 - **A successor is ready** — `/sdlc:intent --from successor:<slug>`; `sdlc backlog` lists them, with parked cycles
 - **Merges landed** — `/sdlc:wave` plans what they made ready in one sandbox and builds it into one pull request; under `approval: required` it stops at the approvals first
-- **Several waves, unattended** — `/sdlc:series --waves <n>` plans and builds wave after wave into one pull request; under `approval: required` it builds only what you approved
+- **Several waves, unattended** — `/sdlc:series` plans and builds wave after wave into one pull request, until nothing on its list can be worked; under `approval: required` it builds only what you approved
 - **A plan was parked** — it waits on another's code; `sdlc unpark <id>` once that merged, then *take it to plan* again
 - **Something refused** — `reference/refusals.md`
 - **Stop for good** — `sdlc draft abandon <id>`, and place it yourself

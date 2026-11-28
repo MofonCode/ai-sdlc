@@ -22,7 +22,7 @@ them your reading and asking where it is only yours, rather than by walking them
 **The full interview is there when it is the better tool** — `--interview`, a new solution, or a request too
 thin to read a direction from (§4). Everything else starts with a suggestion.
 
-**Unattended, in a series' own process** — `--from successor:<slug> --unattended`, and only with a successor —
+**Unattended, in a process a wave starts** — `--from successor:<slug> --unattended`, and only with a successor —
 nobody is there to ask. §8 says what changes: the suggestion is written as always and asked about never.
 
 Run `sdlc constraints --for intent` first and keep what it prints in front of you. That is the set in
@@ -733,13 +733,14 @@ session: writing an intent leaves little behind, and the build runs in a process
 
 ## 8. Unattended: `--from successor:<slug> --unattended`
 
-Run by the `series` playbook in its own process, on `series/<id>`, for a successor ready against that branch.
+Run by the `wave` playbook in a process a wave starts, in a worktree taken from the wave's branch, for a successor
+ready against that branch.
 **Only with a successor**: a successor's outcome and why were accepted by a person at the slicing, so what is left
 to suggest is how the code that has merged since bears on them. Any other lead, or none, is refused — say that an
 intent from anything else needs its person.
 
 - **Open the cycle on this branch.** `sdlc new`, then `sdlc successor start <slug> <id>` — no sandbox and no plan
-  branch: the series' branch is where every cycle it plans opens.
+  branch: the wave's is where every cycle it plans opens.
 - **Suggest the intent as §3 says, and ask nobody.** Write the file with every line you inferred marked
   `(inferred)`, and **leave the marks**: nobody confirmed them, and the run's report lists each one as not
   confirmed by anyone. Never drop a mark to make the file look settled, and never answer for the person.

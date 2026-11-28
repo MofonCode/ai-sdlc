@@ -231,6 +231,7 @@ public static class SdlcServices
         // The factory's pipeline, written on request rather than at adoption: a factory is a choice a team
         // makes after running cycles by hand (D-84, D-91).
         services.AddWriteFactoryPipelineRequestHandler();
+        services.AddStartFactoryRequestHandler();
 
         // A lead, fetched and made one shape for 'intent --from' to interview from (D-89).
         services.AddReadLeadRequestHandler();

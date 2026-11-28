@@ -719,6 +719,7 @@ public static class ApprovalGate
             GateDecision.Denied => "denied",
             GateDecision.Reopened => "reopened",
             GateDecision.Deviations => "deviations answered",
+            GateDecision.AcceptedChecks => "checks accepted",
             _ => "nothing at all",
         };
 

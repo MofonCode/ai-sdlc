@@ -1282,6 +1282,11 @@ static async Task<int> BranchCommand(CommandLine line)
 // file that already carries this release's steps as the team has it, which is how the upgrade pipeline runs it (D-201).
 static async Task<int> FactoryCommand(Workspace workspace, CommandLine line)
 {
+    if (line.Arguments.Count > 0 && string.Equals(line.Arguments[0], "run", StringComparison.OrdinalIgnoreCase))
+    {
+        return await FactoryRunCommand(workspace, line).ConfigureAwait(false);
+    }
+
     Result<WriteFactoryPipeline.Response> result = await workspace
         .Send<WriteFactoryPipeline.Command, WriteFactoryPipeline.Response>(new WriteFactoryPipeline.Command(line.HasOption("keep")))
         .ConfigureAwait(false);
@@ -1292,6 +1297,59 @@ static async Task<int> FactoryCommand(Workspace workspace, CommandLine line)
     }
 
     await Console.Out.WriteAsync(WriteFactoryPipeline.Render(result.Value)).ConfigureAwait(false);
+    return ExitCode.Ok;
+}
+
+// The factory started on its platform (D-238): the command worked out from what the solution records, printed, then run
+// through the platform's own CLI as the person, who is signed in to it. Starting it is the decision to spend (D-143).
+static async Task<int> FactoryRunCommand(Workspace workspace, CommandLine line)
+{
+    int? buffer = await BufferOption(line, "sdlc factory run --buffer 1").ConfigureAwait(false);
+
+    if (buffer == 0)
+    {
+        return ExitCode.Usage;
+    }
+
+    line.TryOption("pipeline", out string? pipeline);
+
+    Result<StartFactory.Response> start = await workspace
+        .Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(buffer, pipeline))
+        .ConfigureAwait(false);
+
+    if (start.IsFailed)
+    {
+        return await Report(start, ExitCode.Refused).ConfigureAwait(false);
+    }
+
+    await Console.Error.WriteLineAsync("Starting the factory: " + start.Value.Line).ConfigureAwait(false);
+
+    System.Diagnostics.ProcessStartInfo run = new(start.Value.Tool) { WorkingDirectory = workspace.SolutionRoot, UseShellExecute = false };
+
+    foreach (string argument in start.Value.Arguments)
+    {
+        run.ArgumentList.Add(argument);
+    }
+
+    try
+    {
+        using System.Diagnostics.Process process = System.Diagnostics.Process.Start(run)
+            ?? throw new InvalidOperationException(start.Value.Tool + " did not start.");
+        await process.WaitForExitAsync().ConfigureAwait(false);
+
+        if (process.ExitCode != 0)
+        {
+            await Console.Error.WriteLineAsync(start.Value.Tool + " did not start the factory; what it said is above. Check you are signed in to it, and that the pipeline is set up as the guide says.").ConfigureAwait(false);
+            return ExitCode.Failed;
+        }
+    }
+    catch (System.ComponentModel.Win32Exception)
+    {
+        await Console.Error.WriteLineAsync(start.Value.Tool + " is not on the PATH. Install it and sign in, or run the line above yourself.").ConfigureAwait(false);
+        return ExitCode.Failed;
+    }
+
+    await Console.Error.WriteLineAsync("The factory has started. Its run ends in one pull request and the sitrep it publishes.").ConfigureAwait(false);
     return ExitCode.Ok;
 }
 
@@ -1732,6 +1790,13 @@ static async Task<int> SeriesCommand(CommandLine line)
             if (buffer == 0)
             {
                 return ExitCode.Usage;
+            }
+
+            // A pipeline written by an older release still passes a number of waves; it is read past rather than refused,
+            // so a factory run does not fail on the move (D-236).
+            if (line.HasOption("waves") || line.HasOption("wave-size"))
+            {
+                await Console.Error.WriteLineAsync("A series no longer takes a number of waves or a wave size: it runs until nothing on its list can be worked unattended, and its list is printed below. --waves and --wave-size are read past; 'sdlc factory' writes the pipeline without them.").ConfigureAwait(false);
             }
 
             return await Workspace.Run(rest, async workspace =>
@@ -2540,9 +2605,19 @@ static async Task<int> DraftApproval(Workspace workspace, CommandLine line, Cycl
         return ExitCode.Usage;
     }
 
+    // A check a newer release changed after the cycle passed, accepted rather than rebuilt for (D-237).
+    IReadOnlyList<string>? checks = line.TryOption("accept-check", out string? accepted)
+        ? accepted.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        : null;
+
+    if (checks is not null)
+    {
+        decision = GateDecision.AcceptedChecks;
+    }
+
     Result<ApprovalText.Response> result = await workspace
         .Send<WriteApprovalDraft.Command, ApprovalText.Response>(
-            new WriteApprovalDraft.Command(id, by, decision))
+            new WriteApprovalDraft.Command(id, by, decision, checks))
         .ConfigureAwait(false);
 
     if (result.IsFailed)

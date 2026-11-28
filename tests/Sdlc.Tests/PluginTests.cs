@@ -1335,10 +1335,10 @@ public sealed class PluginTests
 
         int constraints = parsed.Value.Count(constraint => constraint.IsInForce);
 
-        Assert.AreEqual(30, skills, "The readme says thirty skills.");
+        Assert.AreEqual(31, skills, "The readme says thirty-one skills.");
         Assert.AreEqual(19, constraints, "The readme says nineteen global constraints.");
 
-        StringAssert.Contains(readme, "thirty skills");
+        StringAssert.Contains(readme, "thirty-one skills");
         StringAssert.Contains(readme, "nineteen global constraints");
     }
 
@@ -1350,10 +1350,10 @@ public sealed class PluginTests
         // root readme, from the same sources.
         string package = File.ReadAllText(Path.Combine(Root, "src", "Sdlc.Cli", "README.md"));
 
-        Assert.AreEqual(30, Skills().Count(), "The package readme says thirty skills.");
+        Assert.AreEqual(31, Skills().Count(), "The package readme says thirty-one skills.");
         Assert.AreEqual(7, ProtectedPaths.Names.Count, "The package readme says seven files are a person's alone.");
 
-        StringAssert.Contains(package, "thirty skills");
+        StringAssert.Contains(package, "thirty-one skills");
         StringAssert.Contains(package, "Seven files are a person's alone");
     }
 

@@ -3,7 +3,7 @@
 Many cycles, built unattended: the integration branch, the factory's pipeline, the run you start, and what
 you do with what it opened. `running-a-cycle.md` is one cycle, built when you say *build it*; this is what changes when a pipeline builds them.
 
-**The factory runs one thing: a series** — the `series` skill, through `sdlc series run`. Under `approval:
+**The factory runs one thing: a series** — through `sdlc series run`, which starts its waves one after another. Under `approval:
 required` it automates four things and nothing else — finding approved plans, building, verifying, opening the pull
 request (`CONCEPT.md` D-84); under `approval: none` it plans the ready successors as well — and **you start every run**; nothing schedules it (D-143). Everything after the pull request is yours: reviewing,
 resolving conflicts, merging, and promoting to main. It never merges, and it never writes a file only a
@@ -59,19 +59,19 @@ It writes `.azuredevops/sdlc-factory.yml` or `.github/workflows/sdlc-factory.yml
    only a person writes and fails the run if the file appears, because a host whose hooks did not load would
    build all night with nothing refusing anything. The sign-in comes first because an agent that cannot sign
    in writes nothing either, and would pass
-3. runs one series: `sdlc series start --waves <n>` opens `series/<id>` from `development` in a worktree, and
-   `sdlc series run` drives it there, wave after wave, at most three items each (D-228), two of a wave's cycles
-   building at once, each in a process of its own and merged with the suite run on the result (D-234, D-236) —
-   under `approval: required`
-   every approved cycle not yet built, in wave order; under `approval: none` every ready successor and parked
-   cycle too, planned and built — until the number of waves or an empty backlog, and opens **one pull request**,
-   led by the series' report: what each cycle did, and what stopped and what it held back. The binary checks
-   the number of waves before anything starts
+3. runs one series: `sdlc series start --buffer <n>` opens `series/<id>` from `development` in a worktree and
+   freezes its list, and `sdlc series run` drives it there, wave after wave — blocker waves first, then a work
+   wave — each wave carrying its own cycles, at most the buffer in progress at once, each in a process of its own
+   and merged with the suite run on the result (D-234, D-236). Under `approval: required` that is every approved cycle not yet built, in wave order;
+   under `approval: none` every ready successor and parked cycle too, planned and built. It runs until nothing on
+   its list can be worked, and opens **one pull request**, led by the series' report: what each cycle did, the
+   blockers its waves found, what was taken out, and what needs a person
 4. publishes the sitrep as the run's summary, whatever happened above
 
 **Start it** from the Actions tab or Pipelines > Run pipeline, or from a terminal — `gh workflow run
-sdlc-factory.yml`, `az pipelines run --name <its name>` — with `waves` set to how many waves it may run. There is no
-schedule: starting it is the decision to spend, made each time by the person who can see what is queued.
+sdlc-factory.yml`, `az pipelines run --name <its name>` — with `buffer` set to how many cycles each wave may have in
+progress at once, 2 unless you say. There is no number of waves to ask for: the series' list, printed with its size
+when it starts, is all it takes on. There is no schedule: starting it is the decision to spend, made each time by the person who can see what is queued.
 
 **A new release needs no rebuild of the agent** (D-201). The run finds the release the image carries, and when the
 branch pins another it installs that one from nuget.org. The image's copy only saves that install. Rebuild it to

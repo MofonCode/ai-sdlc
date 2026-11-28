@@ -17,11 +17,11 @@ opened — then one report of everything a person should know before they merge.
 |---|---|---|
 | `/sdlc:build [<id>]` | a person's session | asks the gate, runs `sdlc build [<id>]`, hands back what it prints — *In a person's session* |
 | `/sdlc:build [<id>] --unattended` | the process `sdlc build` starts | for each cycle: `implement`, `verify`, `remediate` while it converges, `pr`, then the report — *In its own process* |
-| `/sdlc:build <id> --unattended --no-pr` | a process `sdlc build --run` or `sdlc series run` starts, for one cycle of the run | `implement`, `verify`, `remediate` while it converges, and no pull request — *One cycle of a run* |
+| `/sdlc:build <id> --unattended --no-pr` | a process `sdlc wave run` starts, for one cycle of the wave | `implement`, `verify`, `remediate` while it converges, and no pull request — *One cycle of a run* |
 
-**Given an id, that one cycle; given none, every approved cycle ready to build.** A wave's or a series' cycles are
-built by the binary (D-234): `sdlc build --run` on `wave/<id>`, and `sdlc series run`, start this playbook once per
-cycle with `--no-pr`, a few at a time, and merge each that passes into the run's branch themselves.
+**Given an id, that one cycle; given none, every approved cycle ready to build.** A wave's cycles are built by the
+binary (D-234): `sdlc wave run` on `wave/<id>` -- for a wave a person started or one a series started -- starts this
+playbook once per cycle with `--no-pr`, a few at a time, and merges each that passes into the wave's branch itself.
 
 ---
 
@@ -113,7 +113,7 @@ the report says what stopped it: *say what to do, then fix it* (`/sdlc:remediate
 
 # In its own process: `--unattended`
 
-Run by `sdlc build` for a person (`CONCEPT.md` §10.5, D-84), and by a wave or a series for each of its cycles, with
+Run by `sdlc build` for a person (`CONCEPT.md` §10.5, D-84), and by a wave for each of its cycles, with
 `--no-pr` (*One cycle of a run*, below).
 **Ask nothing**: starting the run was the decision. What the build could not settle from what was written down
 goes into `deviations.md`, where the report finds it.
@@ -265,7 +265,7 @@ Show it verbatim and stop.
 
 # One cycle of a run: `--no-pr`
 
-Started by the binary for one cycle of a wave or a series, in the cycle's own worktree, on
+Started by the binary for one cycle of a wave, in the cycle's own worktree, on
 `cycle/<id>/build-unattended` taken from the run's branch. Everything *In its own process* says holds, steps 4 and 6,
 with three differences:
 
@@ -276,8 +276,8 @@ with three differences:
   other cycles of the run are building beside this one.
 - **Hand back one paragraph**: the outcome, and for anything not `passed` what stopped it — each criterion
   `verify.md` marks Not met by its number and the first sentence of its reason. **A test that fails only sometimes**
-  is named with the failing run's results file, as `implement` hands it back (D-216): the series reads that to add
-  its fix.
+  is named with the failing run's results file, as `implement` hands it back (D-216): the wave reads that to write
+  the blocker it needs (D-232).
 
 ## What you may not do
 

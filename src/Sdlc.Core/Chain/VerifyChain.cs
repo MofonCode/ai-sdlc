@@ -101,7 +101,11 @@ public static class VerifyChain
     /// The commit the pull request's branch left its target at, when <paramref name="Changed"/> was
     /// measured from one. What lets the chain say when a rule changed, not only that it did (D-111).
     /// </param>
-    public sealed record Query(CycleId Id, IReadOnlyList<string>? Changed = null, string? Divergence = null)
+    /// <param name="Changes">
+    /// The checks each release added or tightened, or null for <see cref="CheckChanges.All"/>: what lets the chain say
+    /// a check changed after the release that judged the cycle (D-237).
+    /// </param>
+    public sealed record Query(CycleId Id, IReadOnlyList<string>? Changed = null, string? Divergence = null, IReadOnlyList<CheckChanges.Change>? Changes = null)
         : IRequest<Response>;
 
     /// <summary>
@@ -422,6 +426,7 @@ public static class VerifyChain
                     checks.Add(await SuccessorsSound(mediator, cancellationToken).ConfigureAwait(false));
                 }
 
+                await Upgraded(cycle, checks, request.Changes ?? CheckChanges.All, cancellationToken).ConfigureAwait(false);
                 return Result.Ok(new Response(cycle, checks, Admission: true, Unapproved: unapproved));
             }
 
@@ -438,8 +443,60 @@ public static class VerifyChain
             await Deviated(cycle, checks, cancellationToken).ConfigureAwait(false);
             await Outcome(cycle, checks, cancellationToken).ConfigureAwait(false);
             RecordsAfterVerify(cycle, request, checks);
+            await Upgraded(cycle, checks, request.Changes ?? CheckChanges.All, cancellationToken).ConfigureAwait(false);
 
             return Result.Ok(new Response(cycle, checks, Unapproved: declared));
+        }
+
+        /// <summary>
+        /// A check that refuses the cycle and changed in a release after the one that judged it: named so, with how to
+        /// accept it, and passed where a person already accepted it in the approval ledger (D-237).
+        /// </summary>
+        private static async Task Upgraded(Cycle cycle, List<ChainCheck> checks, IReadOnlyList<CheckChanges.Change> changes, CancellationToken cancellationToken)
+        {
+            if (changes.Count == 0 || checks.TrueForAll(check => check.Passed))
+            {
+                return;
+            }
+
+            string? judged = null;
+
+            foreach (ArtifactKind kind in Enum.GetValues<ArtifactKind>())
+            {
+                Result<IReadOnlyList<FindingsRound>> history = await FindingsReader.ReadHistory(cycle, kind, cancellationToken).ConfigureAwait(false);
+
+                foreach (FindingsRound round in history.ValueOrDefault ?? [])
+                {
+                    judged = CheckChanges.Newer(judged, round.Release);
+                }
+            }
+
+            IReadOnlySet<string> accepted = File.Exists(cycle.ApprovalPath)
+                && ApprovalLedger.Read(await File.ReadAllTextAsync(cycle.ApprovalPath, cancellationToken).ConfigureAwait(false), cycle.ApprovalPath) is { IsSuccess: true } ledger
+                    ? ledger.Value.AcceptedChecks
+                    : new HashSet<string>(StringComparer.Ordinal);
+
+            for (int index = 0; index < checks.Count; index++)
+            {
+                ChainCheck check = checks[index];
+
+                if (check.Passed || CheckChanges.ChangedSince(check.Name, judged, changes) is not { } change)
+                {
+                    continue;
+                }
+
+                checks[index] = accepted.Contains(check.Name)
+                    ? new ChainCheck(
+                        check.Name,
+                        true,
+                        string.Create(CultureInfo.InvariantCulture, $"accepted by a person: this check changed in {change.Release} -- {change.What} -- after this cycle was judged under {judged}. What it found: {check.Detail}"))
+                    : check with
+                    {
+                        Detail = string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"{check.Detail} This check changed in {change.Release} -- {change.What} -- after this cycle was judged under {judged}, so nothing the cycle did changed. A person may accept it: 'sdlc draft approval {cycle.Id} --accept-check \"{check.Name}\"' prints the entry to place. Or remediate the cycle (D-237)."),
+                    };
+            }
         }
 
         /// <summary>

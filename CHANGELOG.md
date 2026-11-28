@@ -18,43 +18,56 @@ cycle block, or changes what a person or a stage writes, is announced.
 - A build starts at the step `sdlc status` names, so a cycle whose evidence is recorded is verified, not built again.
 - Every process the binary starts is given Claude Code's `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`; without it a long
   evidence run in the background was killed at ten minutes and the process exited 0. `sdlc series run` now exits
-  non-zero when its process ends with the last wave not recorded built.
+  non-zero whenever it stops before its pull request.
 - The brief status panel shows shape problems, departures included, and `to-plan` no longer calls a document done
   while it has one. A plan whose departure named no decision used to pass planning and be refused after its build.
 - `sdlc round verdict` refuses a verify with a section it does not carry.
 - `sdlc series start` prints what the series' process may run, and what only this machine allows, before it runs.
 
-**The binary drives a run, and a run carries on past a cycle it cannot save** (D-234, D-235, D-236). Built one after
-another on one branch, a run's cycles could not build at once, every conflict surfaced at the end, and one blocked
-cycle held the whole pull request. Now:
+**Three levels, each doing one job** (D-234, D-235, D-236). Built one after another on one branch, a run's cycles could
+not build at once, every conflict surfaced at the end, one blocked cycle held the whole pull request, and a series did
+a wave's work itself. Now:
 
-- `sdlc build --run` on a wave and `sdlc series run` build each cycle on a branch and in a worktree of its own, taken
-  from the run's latest, in a process of its own running the build playbook for that cycle with the new `--no-pr`. A
-  series starts the series playbook only to plan a wave (`--step plan`) and to answer what stopped (`--step stops`),
-  and `pr --run` at the end. No process waits on another for hours.
-- The binary merges each cycle that passes, one at a time under a lock, and runs the whole suite (`dotnet build`, then
-  `dotnet test --report-trx`) on the merged commit. A merge that conflicts, or that the suite fails, is undone. The merge
-  commit and that run are kept as the run's merge evidence, in the run's folder under `merge/`, and the run's
-  pull-request check reads it. A run that fell behind its integration branch takes it in the same way.
-- A wave builds two of its cycles at once unless `--parallel` says otherwise (`sdlc series start --parallel <n>`, `sdlc
-  build --run --parallel <n>`), never two whose plans declare the same file. A series still runs one wave at a time.
-- A cycle whose verification stays blocked, whose merge conflicts or whose merge the suite fails is taken out: never
-  merged, its branch pushed, and recorded with why. `sdlc series status` and `sdlc report --run` carry a *Taken out*
-  section. It is not abandoned; start a wave or a series from it later.
+- **A wave carries its own cycles**, the same whether a person or a series started it. It takes its items itself: the
+  ready blockers -- what something else waits on -- when there are any, otherwise everything ready, so nothing in a wave
+  depends on anything else in it. It plans each item that needs it and builds each cycle on its own branch, in a process
+  of its own, with the new `/sdlc:build <id> --unattended --no-pr`. `sdlc wave run` runs one; `sdlc wave status` says
+  where it stands.
+- **The binary does every merge**, one at a time under a lock, and runs the whole suite (`dotnet build`, then `dotnet
+  test --report-trx`) on the merged commit. A conflict or a red suite undoes the merge. The merge commit and that run are
+  the run's merge evidence, under `merge/` in its folder, and the run's pull-request check reads it.
+- **A wave sorts its trouble.** A cycle that needs work no cycle covers -- a missing prerequisite, or a test that comes
+  and goes -- gets it written as a successor with the new `blocks:` key, through `sdlc wave defer`, and is parked on it;
+  one new blocker per cycle. The wave then starts nothing more, finishes what is running and closes, releasing what it
+  never started, so the blocker gets a wave of its own straight away. A cycle that cannot be saved is taken out: never
+  merged, its branch pushed. The report carries *Blockers found*, *Taken out* and *Needs a person*.
+- **A series carries waves and never reads a cycle.** `sdlc series run` starts each wave, merges it, tests the result
+  (reusing the wave's last run when the series did not move), and starts the next until a wave finds nothing to take;
+  then one pull request. The series skill is a single skill now: it starts or continues a series and hands back.
+- **One setting, the cycle buffer**: `--buffer <n>`, how many cycles a wave has in progress at once, 2 by default. There
+  is no `--waves`, `--wave-size` or `--parallel`: a series takes on its frozen list, printed with its size.
+
+**A check a newer release tightened is accepted, not rebuilt for** (D-237). When a pull-request check refuses a cycle on
+a check that changed after the release that judged it, the refusal says so and names `sdlc draft approval <id>
+--accept-check "<check>"`, which drafts an `accepted_checks` entry for the approval ledger. Placed, that check passes for
+that cycle. The list of changed checks starts empty and grows with the release that tightens one.
+
+**The factory starts with one command** (D-238): `sdlc factory run [--buffer <n>]` starts the factory pipeline on its
+platform through `gh` or `az`, signed in as you, on the integration branch.
 
 **What moving to it asks.** Nothing to write by hand. It is a minor because planning and verify now refuse what
 only the pull-request check refused before — a plan with a shape problem stops in planning, and a verdict with a stray
 section is refused where it is written rather than after the build — because a run now leaves a cycle out of its pull
-request rather than stopping on it, and because the build, series and wave skills changed:
+request rather than stopping on it, and because commands, skills and records changed:
 
-- The series record gained `parallel` and `taken_out`, and each wave `size` and `parallel`; a binary before 0.61
-  ignores them, and a record without them reads as two at once and nothing taken out. A wave that stands alone gains
-  its own record, `.sdlc/waves/<id>/wave.json`.
-- `/sdlc:build --run` is gone: the binary builds a run, and starts `/sdlc:build <id> --unattended --no-pr` per cycle.
-  `sdlc build --run` on a series' branch is refused; `sdlc series run` builds a series' waves.
-- A series still running when you move continues under the new loop: a cycle its earlier waves built on the series'
-  branch reads as before, and the run's check reads its last cycle's run until the run has merge evidence that holds
-  every cycle.
+- `sdlc series wave`, `sdlc series fix` and `sdlc build --run` are gone; `sdlc wave run`, `sdlc wave defer` and `sdlc
+  wave status` take their place. `sdlc series start` takes `--buffer`; `--waves` and `--wave-size` are read past with a
+  note, so a factory pipeline an older release wrote still runs. Run `sdlc factory` to write the pipeline with its new
+  input, `buffer`.
+- The series record keeps its waves' ids and what each carried, and its buffer; keys an older release wrote are left
+  unread. Each wave keeps its own record, `.sdlc/waves/<id>/wave.json`. A successor may carry `blocks:`; a binary before
+  0.61 refuses such a file, so move every machine that reads the repository together.
+- A series started before 0.61 is best abandoned and started again: its waves were recorded in the old shape.
 - The merge runs your suite on the run's machine, so a run takes a little longer per cycle, and the build and test
   commands must work there unattended, as an evidence run's already do.
 

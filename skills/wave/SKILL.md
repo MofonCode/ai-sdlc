@@ -1,16 +1,26 @@
 ---
 name: wave
-description: Run the next wave from the backlog -- start every successor that is ready, take back every parked cycle whose predecessor merged, plan them all in one sandbox, then build every cycle of the wave on one branch into one pull request. Under approval required it stops at the approvals, and a later run builds what was approved. A playbook: intent suggests each successor's intent, to-plan checks and plans, and sdlc build --run builds the wave's cycles a few at a time, each in a process of its own, merging each that passes. Use after merges land, when someone asks what is next, or to keep a piece of work moving to completion.
+description: Run the next wave from the backlog -- start every successor that is ready, take back every parked cycle whose predecessor merged, plan them all in one sandbox with the person, then sdlc wave run builds the wave's cycles a few at a time, each on its own branch, merging each that passes into one pull request. Under approval required it stops at the approvals, and a later run builds what was approved. With --unattended --step, in a process a wave starts, it plans one item, or judges one cycle that stopped and writes the blocker it needs. A playbook: intent suggests each successor's intent, to-plan checks and plans. Use after merges land, when someone asks what is next, or to keep a piece of work moving to completion.
 compatibility: Requires the sdlc binary on PATH, from the MofonCode.Sdlc.Cli dotnet tool, and a git repository. Every command here is that binary, so without it the first step fails.
-argument-hint: ""
+argument-hint: "[<wave id> --unattended --step plan --item <key> | <wave id> --unattended --step stops --cycle <id> --stops <file>]"
 allowed-tools: Bash(sdlc *), Bash(git *), Read, Write, Edit, Glob, Grep
 ---
 
 # Run the next wave
 
 **A playbook** (D-186): `intent` suggests each ready successor's intent and asks what it inferred, `to-plan`
-checks and plans every cycle the wave holds, its loop and its parking check included, and `sdlc build --run`
+checks and plans every cycle the wave holds, its loop and its parking check included, and `sdlc wave run`
 builds them, a few at a time and each in a process of its own, into **one pull request for the wave** (D-234).
+
+**A wave holds no dependencies** (D-236): nothing in it waits on anything else in it. A wave carries its own cycles --
+plans them, builds them, merges them, parks what turns out to be blocked, writes down a blocker it finds -- and it does
+so the same whether a person started it here or a series started it.
+
+| Run as | Where | Does |
+|---|---|---|
+| `/sdlc:wave` | a person's session | plans the next wave with the person, then `sdlc wave run` builds it -- §1-§8 |
+| `/sdlc:wave <id> --unattended --step plan --item <key>` | a process the wave starts | plans one item -- *Unattended steps* |
+| `/sdlc:wave <id> --unattended --step stops --cycle <id> --stops <file>` | a process the wave starts | judges one cycle that stopped -- *Unattended steps* |
 
 Work that was sliced, or whose plans turned out to need each other, comes ready in waves: a successor once what
 it succeeds has merged, a parked cycle once what it waits on has. This takes **every item ready now**, plans it
@@ -111,20 +121,20 @@ Run the one git command it prints: it opens `wave/<id>` from `sandbox/<id>` in a
 Then:
 
 ```
-sdlc build --run --solution <the wave's worktree>
+sdlc wave run --solution <the wave's worktree>
 ```
 
 **One command, and the binary drives it** (D-187, D-234): it builds each cycle of the wave on a branch and in a
-worktree of its own, taken from `wave/<id>`, at most two at once (`--parallel <n>` says otherwise) and never two whose
-plans declare the same file — each implemented, verified and remediated as one cycle is, in a process of its own. Each
-that passes is merged into `wave/<id>` with the whole suite run on the result; one that does not is taken out, its
-branch pushed (D-235). Then it opens **one pull request for the wave**. Tell the person in one line that the build has
+worktree of its own, taken from `wave/<id>`, at most two in progress at once (`--buffer <n>` says otherwise) and never
+two whose plans declare the same file — each implemented, verified and remediated as one cycle is, in a process of its
+own. Each that passes is merged into `wave/<id>` with the whole suite run on the result; one that does not is taken out,
+its branch pushed (D-235). Then it opens **one pull request for the wave**. Tell the person in one line that the build has
 started and that you will report when it ends. **Never start the build yourself** in this session: if the
 command refuses, show what it said.
 
 ## 8. Hand back once
 
-Show what `sdlc build --run` printed verbatim — the run's report and the pull request's link. A cycle it took out
+Show what `sdlc wave run` printed verbatim — the run's report and the pull request's link. A cycle it took out
 is named there with why and the branch its work is on. Then:
 
 ```
@@ -139,6 +149,60 @@ Once it merges, `/sdlc:wave` takes the wave after. Then stop.
 
 - **Approve anything**, commit a person's approval, or write any file only a person writes.
 - **Start a successor that is not ready**, or unpark a cycle `sdlc unpark` refuses.
-- **Build an unapproved cycle** under `approval: required`, or build in this session: the build is `sdlc build
-  --run`'s process.
+- **Build an unapproved cycle** under `approval: required`, or build in this session: the build is `sdlc wave
+  run`'s.
 - **Merge anything.** The wave ends at its pull request; accepting it is the person's.
+
+---
+
+# Unattended steps: `--unattended --step <step>`
+
+`sdlc wave run` drives the wave from the binary, and starts this playbook in a worktree of its own, taken from the
+wave's latest, for each step that needs language: **planning one item**, and **judging one cycle that stopped**. It
+merges what you commit once you stop. **Do the one step, commit, hand back one line, and stop.** Ask nothing:
+starting the wave was the decision.
+
+**You never build, merge, approve, or write a file only a person writes.** Nobody approves a tool call here: you are
+allowed the skills this playbook reaches, `sdlc`, `git`, the file tools and the solution's `build_tools`, and a refused
+command is final. One plain command per shell call.
+
+## `--step plan --item <key>`: plan one item
+
+| The item | What to do |
+|---|---|
+| `successor:<slug>` | run **`intent`** with `--from successor:<slug> --unattended`; it opens the cycle and suggests its intent, what it inferred left marked `(inferred)`. Then **`to-plan`** with `<cycle id> --unattended`: that cycle's spec and plan, each with its loop and its parking check |
+| a parked cycle's id | `sdlc unpark <id> --onto wave/<wave id>`, then **`to-plan`** with `<id> --unattended`: its spec and plan read again against the code that exists now. Under `approval: required`, one the loop changes has lost its approval and stops |
+
+**A cycle the parking check parks** -- its plan needs a file only another unmerged plan creates -- is left parked: the
+wave closes and a later wave takes it back. **A cycle `to-plan` cannot settle** stops where it is, with its reason.
+Commit what is left, `git add .sdlc`, then `git commit -m "Wave <id>: plan <key>"`. Hand back one line: planned,
+parked on what, or stopped and why.
+
+## `--step stops --cycle <id> --stops <file>`: judge one cycle that stopped
+
+The file says how the cycle stopped and what its build handed back. Read it, then decide one thing: **does this cycle
+need work that no cycle covers yet, before it can pass?** (D-235)
+
+- **Yes** -- a missing prerequisite its plan assumed, or a test that comes and goes that its change did not cause
+  (D-216) -- write that work as a blocker and park the cycle on it:
+
+  ```
+  sdlc wave defer <cycle id> --needs <slug> --what "<what it must make possible, in a line>" --why "<why this cycle cannot pass without it>"
+  ```
+
+  For a test that comes and goes, add `--test <name> --results <the failing run's results file>`, both as the build
+  handed them back: the binary checks the run shows it failing and a recorded run shows it passing. The wave closes,
+  the blocker gets a wave of its own first, and the cycle comes back after it.
+- **No** -- the cycle's own change is wrong, its verification stays blocked, a merge conflicted -- do nothing: the
+  wave takes it out, with its reason and its pushed branch.
+
+**When `sdlc wave defer` refuses** -- a cycle already parked once on a blocker a wave found, which a person looks at --
+do nothing more. Commit what it wrote, `git add .sdlc`, then `git commit -m "Wave <id>: <cycle id> needs <slug>"`.
+Hand back one line: parked on what, or left to be taken out and why.
+
+## Unattended, you may not
+
+- **Write a document yourself**, change code, rebuild, verify, remediate or merge.
+- **Answer for a person** a question only they can answer: that cycle stops.
+- **Write a blocker for work a cycle already covers**: a cycle that waits on another one's plan is parked by the parking
+  check, not given a blocker.

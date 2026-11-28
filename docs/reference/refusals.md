@@ -79,12 +79,14 @@ The two hooks return no exit code to you: they stop the agent's action, and the 
 | [a run that carries no cycle](../guides/handling-refusals.md#a-run-that-carries-no-cycle) | build a cycle on the branch, or open the change from a branch of its own |
 | [a named test that failed at the end of the run](../guides/handling-refusals.md#a-named-test-that-failed-at-the-end-of-the-run) | fix it on the run's branch and record the last cycle's evidence again |
 | [code no verified cycle accounts for](../guides/handling-refusals.md#code-no-verified-cycle-accounts-for) | record the evidence of the cycle that built it, or revert the code of a cycle left unbuilt or abandoned |
-| **A series, and a run's own commands — `sdlc series`, `sdlc build --run`, `sdlc report --run`** | |
-| [fewer than one wave](../guides/handling-refusals.md#fewer-than-one-wave) | start it again with the number of waves it may run |
-| [not on a series' branch](../guides/handling-refusals.md#not-on-a-series-branch) | run it in the series' worktree, or pass it with `--solution` |
-| [a series that has taken every wave](../guides/handling-refusals.md#a-series-that-has-taken-every-wave) | open its pull request; a new series takes what is ready next |
-| [no wave to record built](../guides/handling-refusals.md#no-wave-to-record-built) | take the first wave with `sdlc series wave` |
-| [not on a run's branch](../guides/handling-refusals.md#not-on-a-runs-branch) | run it in the run's worktree, or pass it with `--solution` |
+| **A wave, a series, and a run's own commands — `sdlc wave`, `sdlc series`, `sdlc report --run`** | |
+| [a buffer below one](../guides/handling-refusals.md#a-buffer-below-one) | give a number of at least one, or leave `--buffer` out for 2 |
+| [not on a series' branch](../guides/handling-refusals.md#not-on-a-series-branch) | run it in the series' worktree, pass it with `--solution`, or name the series |
+| [not on a run's branch](../guides/handling-refusals.md#not-on-a-runs-branch) | run it in the wave's worktree, or pass it with `--solution`; `sdlc build --run` is now `sdlc wave run` |
+| [a cycle a wave cannot park](../guides/handling-refusals.md#a-cycle-a-wave-cannot-park) | defer only a planned cycle that is not parked, under a slug no successor uses |
+| [a second blocker for one cycle](../guides/handling-refusals.md#a-second-blocker-for-one-cycle) | nothing in the wave: the cycle is taken out, and a person reads the report |
+| [a test that does not come and go](../guides/handling-refusals.md#a-test-that-does-not-come-and-go) | pass the results the build handed back; a test failing outright is the cycle's to fix |
+| [a wave with no record](../guides/handling-refusals.md#a-wave-with-no-record) | run it in the wave's worktree, or name a wave that has run |
 | **An upgrade's pull request — `sdlc verify-chain <branch> --base <branch>`** | |
 | [the check runs as another release](../guides/handling-refusals.md#the-check-runs-as-another-release) | let the pipeline restore the pin first; `sdlc init` rewrites a pipeline that does not |
 | [a framework file adoption did not write](../guides/handling-refusals.md#a-framework-file-adoption-did-not-write) | move the team's own change to a cycle, or run `sdlc init` again as the pinned release |

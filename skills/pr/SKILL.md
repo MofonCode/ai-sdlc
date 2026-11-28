@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Push a cycle's branch and open its pull request into the integration branch, or update the one already open with a new push and a refreshed report. The only stage that touches the remote. Run by the build, remediate and series playbooks, or by a person: after a verification passed, with --plan to admit an approved plan before it is built, with --draft for a cycle that did not pass, with --run for a wave's or a series' one pull request, or with --all to sweep every cycle that is ready.
+description: Push a cycle's branch and open its pull request into the integration branch, or update the one already open with a new push and a refreshed report. The only stage that touches the remote. Run by the build and remediate playbooks, by the binary at the end of a wave or a series, or by a person: after a verification passed, with --plan to admit an approved plan before it is built, with --draft for a cycle that did not pass, with --run for a wave's or a series' one pull request, or with --all to sweep every cycle that is ready.
 compatibility: Requires the sdlc binary on PATH, from the MofonCode.Sdlc.Cli dotnet tool, and a git repository. Every command here is that binary, so without it the first step fails.
 argument-hint: "[<cycle id>...] [--plan | --draft] | --plan | --run | --all"
 allowed-tools: Bash(sdlc *), Bash(git *), Bash(gh *), Bash(az *), Read, Glob, Grep
@@ -160,7 +160,8 @@ which is accurate. A person remedies it on this branch and marks it ready.
 ## A run: `--run`
 
 On a run's branch — `wave/<id>` or `series/<id>` — **one pull request for every cycle the run built**, never one per
-cycle. Run by the `build` playbook at the end of a wave, and by the `series` playbook at the end of a series.
+cycle. Started by the binary in a process of its own once a run's waves are done: by `sdlc wave run` for a wave a
+person started, and by `sdlc series run` at the end of a series (D-234).
 
 ```
 sdlc pr-ready

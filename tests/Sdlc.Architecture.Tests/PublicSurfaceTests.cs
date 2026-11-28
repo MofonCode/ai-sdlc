@@ -139,6 +139,8 @@ public sealed class PublicSurfaceTests
         "Sdlc.Core.Artifacts.FrontmatterDocument",
         "Sdlc.Core.Artifacts.SchemaViolation",
         "Sdlc.Core.Artifacts.TableRow",
+        "Sdlc.Core.Chain.CheckChanges",
+        "Sdlc.Core.Chain.CheckChanges+Change",
         "Sdlc.Core.Chain.ChainRenderer",
         "Sdlc.Core.Chain.VerifyChain",
         // D-136: which branches may promote into the default branch, judged by 'sdlc promotion'.
@@ -253,6 +255,9 @@ public sealed class PublicSurfaceTests
         "Sdlc.Core.Cycles.ResolveRenderer",
 
         // 'sdlc cycles --queued': what the factory would build and what it would pass over (D-85).
+        "Sdlc.Core.Factory.StartFactory",
+        "Sdlc.Core.Factory.StartFactory+Query",
+        "Sdlc.Core.Factory.StartFactory+Response",
         "Sdlc.Core.Factory.QueuedRenderer",
         "Sdlc.Core.Factory.ListQueuedCycles",
         "Sdlc.Core.Factory.ListQueuedCycles+HeldBack",

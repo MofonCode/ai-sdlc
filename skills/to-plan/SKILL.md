@@ -1,8 +1,8 @@
 ---
 name: to-plan
-description: Take an intent to a plan -- one cycle, or every one this branch carries -- checking the intent, writing each cycle's spec and then its plan, running the interrogate and refine loop on each until it is clean, picking up wherever a cycle stopped, carrying a person's correction or chosen suggestions through steer first when they give one, and hand back once with every panel, one question about suggestions, and the approvals drafted. A playbook: spec and plan write the documents, steer writes a correction into them, interrogate judges, refine edits. With --unattended, in a series' own process, it asks nobody: a cycle it cannot settle stops, with its reason. Use when a person is happy with their intent and says take it to plan, or says what should change in a cycle being planned.
+description: Take an intent to a plan -- one cycle, or every one this branch carries -- checking the intent, writing each cycle's spec and then its plan, running the interrogate and refine loop on each until it is clean, picking up wherever a cycle stopped, carrying a person's correction or chosen suggestions through steer first when they give one, and hand back once with every panel, one question about suggestions, and the approvals drafted. A playbook: spec and plan write the documents, steer writes a correction into them, interrogate judges, refine edits. With --unattended, in a process a wave starts, it asks nobody: a cycle it cannot settle stops, with its reason. Use when a person is happy with their intent and says take it to plan, or says what should change in a cycle being planned.
 compatibility: Requires the sdlc binary on PATH, from the MofonCode.Sdlc.Cli dotnet tool, and a git repository. Every command here is that binary, so without it the first step fails.
-argument-hint: "[<cycle id>] [<finding id>...] [\"what to change\"] | --unattended"
+argument-hint: "[<cycle id>] [<finding id>...] [\"what to change\"] | [<cycle id>] --unattended"
 allowed-tools: Bash(sdlc *), Bash(git *), Bash(dotnet *), Read, Write, Edit, Glob, Grep
 ---
 
@@ -24,8 +24,8 @@ person never needs to know that a document is written, checked and refined on th
 **It stops at the plan.** Approving is a person's, one cycle at a time. It drafts the approval, because drafting
 is not deciding; it never places one.
 
-**With `--unattended`** — run by the `series` playbook in its own process, under `approval: none` — it takes every
-cycle this branch carries the same way and **asks nobody**: §6 says what changes.
+**With `--unattended`** — run by the `wave` playbook in a process a wave starts, for the one cycle it names — it takes
+that cycle the same way and **asks nobody**: §6 says what changes.
 
 ## 1. Find the work
 
@@ -210,7 +210,7 @@ itself and runs in a process of its own.
 
 ## 6. Unattended: `--unattended`
 
-Run by the `series` playbook, in its own process, for the cycles a wave opened or unparked. Everything above holds,
+Run by the `wave` playbook, in a process a wave starts, for the one cycle it names -- one the wave opened or took back -- or, given no id, every cycle this branch carries. Everything above holds,
 except that **nobody is there to answer**:
 
 - **A cycle that cannot go on stops, and the run goes on.** A loop stuck on a rule, a reader reporting a conflict, a
@@ -219,7 +219,7 @@ except that **nobody is there to answer**:
   conflict to keep the run moving. **A shape problem only a person can answer** — a departure from the declared stack
   or a default that no recorded decision covers, when only a person writes `decisions.md` — stops the cycle too, with
   the decision it needs written out in the hand-back, so placing it is one step.
-- **An intent's `(inferred)` marks are left**, as the series' `intent` wrote them: the run's report names each one
+- **An intent's `(inferred)` marks are left**, as the wave's `intent` wrote them: the run's report names each one
   as confirmed by nobody.
 - **No suggestions question.** Every open suggestion stays open, in `sdlc suggestions`, for a person to answer
   later; take none in and decline none.
