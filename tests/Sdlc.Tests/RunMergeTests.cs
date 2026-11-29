@@ -284,6 +284,83 @@ public sealed class RunMergeTests
         Assert.AreEqual(RunPullRequest.Prompt, processes.Prompts.Single(), "Then one pull request.");
     }
 
+    [TestMethod]
+    public async Task A_build_a_usage_limit_stopped_is_built_again_once_the_limit_resets_and_the_wait_is_recorded()
+    {
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Wave(First, Second);
+        var processes = new HostOut(limited: 1);
+        List<RunEvent> heard = [];
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<ISuiteRunner>(new Suite());
+            services.AddSingleton<IAgentProcess>(processes);
+            services.AddSingleton<TimeProvider>(new SkippingClock());
+        });
+
+        Result<RunWave.Response> ran = await gate.Send<RunWave.Command, RunWave.Response>(new RunWave.Command(Run, "/plugin", null, null, new Heard(heard)));
+
+        Assert.IsTrue(ran.IsSuccess, string.Join("; ", ran.Errors.Select(e => e.Message)));
+        Assert.IsNotNull(ran.Value.Record.Closed, "A limit waited out is not a stop.");
+        Assert.AreEqual(2, ran.Value.Merged, string.Join("; ", ran.Value.Items.Select(item => item.Item + "=" + item.State)));
+        Assert.AreEqual(0, ran.Value.Record.TakenOut.Count, "A build the host would not run is never taken out on its account.");
+        Assert.AreEqual(0, ran.Value.Record.Stopped.Count);
+        Assert.AreEqual(3, processes.Builds, "The build the limit stopped ran again.");
+        RunAlert alert = ran.Value.Record.Alerts!.Single();
+        Assert.AreEqual(RunEventLevel.Error, alert.Level);
+        StringAssert.Contains(alert.Message, "usage limit");
+        StringAssert.Contains(alert.Message, "Waiting until");
+        Assert.IsTrue(heard.Any(e => e.Level == RunEventLevel.Error && e.Message.Contains("usage limit", StringComparison.Ordinal)), "The person hears it as it happens.");
+    }
+
+    [TestMethod]
+    public async Task A_host_no_wait_mends_stops_the_wave_partway_and_says_why()
+    {
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Wave(First);
+        var processes = new HostOut(limited: 0, signedOut: true);
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<ISuiteRunner>(new Suite());
+            services.AddSingleton<IAgentProcess>(processes);
+            services.AddSingleton<TimeProvider>(new SkippingClock());
+        });
+
+        Result<RunWave.Response> ran = await gate.Send<RunWave.Command, RunWave.Response>(new RunWave.Command(Run, "/plugin"));
+
+        Assert.IsTrue(ran.IsSuccess, string.Join("; ", ran.Errors.Select(e => e.Message)));
+        Assert.IsNull(ran.Value.Record.Closed, "Stopped partway, so running it again takes up what was left.");
+        Assert.AreEqual(0, ran.Value.Record.TakenOut.Count);
+        StringAssert.Contains(ran.Value.Record.Alerts![^1].Message, "stopped partway");
+        StringAssert.Contains(ran.Value.Record.Alerts![^1].Message, "Please run /login");
+    }
+
+    [TestMethod]
+    public async Task A_series_hands_no_later_wave_an_item_an_earlier_wave_could_not_plan()
+    {
+        using var scratch = Scratch.Create("series/" + Run);
+        SeriesRecord series = SeriesRecord.Start(Run, DateTimeOffset.UnixEpoch, ApprovalRequirement.None)
+            .WithScope([new SeriesScopeItem(SeriesItemKind.Successor, "stuck", 1)]);
+        scratch.Commit(SeriesRecord.RelativeDirectory(Run) + "/" + SeriesRecord.FileName, series.Write());
+        var waves = new StoppingWaves();
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<IWaveRunner>(waves);
+            services.AddSingleton<IAgentProcess>(new Processes());
+            services.AddSingleton<ISuiteRunner>(new Suite());
+        });
+
+        Result<DriveSeries.Response> driven = await gate.Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(Run, "/plugin"));
+
+        Assert.IsTrue(driven.IsSuccess, string.Join("; ", driven.Errors.Select(e => e.Message)));
+        Assert.AreEqual(2, waves.Pools.Count, "One wave stopped the item; the next was not handed it, took nothing, and the series ended.");
+        CollectionAssert.Contains(waves.Pools[0].ToList(), "successor:stuck");
+        CollectionAssert.DoesNotContain(waves.Pools[1].ToList(), "successor:stuck", "An item stops once in a series: it waits for a person.");
+    }
+
     private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite suite, string cycle)
     {
         using var gate = Gate.For(scratch.Root, services => services.AddSingleton<ISuiteRunner>(suite));
@@ -442,6 +519,111 @@ public sealed class RunMergeTests
             return Result.Ok(new RunWave.Response(
                 record,
                 [.. record.Items.Select(item => new RunWave.ItemState(WaveRecord.KeyOf(item), First, RunWave.MergedState))]));
+        }
+    }
+
+    /// <summary>
+    /// A host that is out: the first builds it is asked for end on a usage limit having done nothing, or every one ends
+    /// signed out; the rest build and pass as <see cref="Processes"/> does.
+    /// </summary>
+    private sealed class HostOut(int limited, bool signedOut = false) : IAgentProcess
+    {
+        private int calls;
+        private int builds;
+
+        public int Builds => builds;
+
+        public async Task<AgentExit> Run(AgentLaunch launch, CancellationToken cancellationToken)
+        {
+            string prompt = launch.Arguments[launch.Arguments.ToList().IndexOf("-p") + 1];
+
+            if (!prompt.StartsWith("/sdlc:build ", StringComparison.Ordinal))
+            {
+                return new AgentExit(0, false, null);
+            }
+
+            Interlocked.Increment(ref builds);
+
+            if (signedOut)
+            {
+                return new AgentExit(1, false, "claude exited 1 and said nothing.") { Said = "Invalid API key · Please run /login" };
+            }
+
+            if (Interlocked.Increment(ref calls) <= limited)
+            {
+                return new AgentExit(1, false, "claude exited 1 and said nothing.") { Said = "You've hit your limit · resets 3am (UTC)" };
+            }
+
+            string id = prompt.Split(' ')[1];
+            await Task.Delay(50, cancellationToken);
+            Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
+            Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/verify.md", Verify("pass"));
+            Scratch.Run(launch.WorkingDirectory, "add -A");
+            Scratch.Run(launch.WorkingDirectory, "commit -m \"Build " + id + "\"");
+            return new AgentExit(0, false, null);
+        }
+    }
+
+    /// <summary>A clock whose waits end at once, moving its time on by each wait, so a limit is waited out in no time.</summary>
+    private sealed class SkippingClock : TimeProvider
+    {
+        private readonly DateTimeOffset start = new(2026, 11, 29, 2, 54, 0, TimeSpan.Zero);
+        private long skipped;
+
+        public override DateTimeOffset GetUtcNow() => start.AddTicks(Interlocked.Read(ref skipped));
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan)
+            {
+                Interlocked.Add(ref skipped, dueTime.Ticks);
+            }
+
+            return System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private sealed class Heard(List<RunEvent> heard) : IProgress<RunEvent>
+    {
+        public void Report(RunEvent value)
+        {
+            lock (heard)
+            {
+                heard.Add(value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waves that take everything in their pool and could plan none of it, as when a host is out and every planning ends
+    /// at once; each pool it was handed is kept.
+    /// </summary>
+    private sealed class StoppingWaves : IWaveRunner
+    {
+        public List<IReadOnlyList<string>> Pools { get; } = [];
+
+        public async Task<Result<RunWave.Response>> Run(string worktree, RunWave.Command command, CancellationToken cancellationToken)
+        {
+            Pools.Add(command.Pool ?? []);
+
+            if (Pools.Count > 5)
+            {
+                return Result.Fail<RunWave.Response>("The series kept starting waves.");
+            }
+
+            List<SeriesItem> items = [.. (command.Pool ?? []).Select(key => new SeriesItem(SeriesItemKind.Successor, key["successor:".Length..], null))];
+            WaveRecord record = WaveRecord.Start(command.Id) with
+            {
+                Closed = DateTimeOffset.UnixEpoch,
+                Items = items,
+                Stopped = [.. items.Select(item => new Stopped(WaveRecord.KeyOf(item), "claude exited 1 and said nothing."))],
+            };
+
+            await record.Write(worktree, cancellationToken);
+            Scratch.Run(worktree, "add -A");
+            Scratch.Run(worktree, "commit -m \"Wave\"");
+
+            return Result.Ok(new RunWave.Response(record, [.. items.Select(item => new RunWave.ItemState(WaveRecord.KeyOf(item), null, RunWave.StoppedState))]));
         }
     }
 

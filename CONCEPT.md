@@ -1915,6 +1915,16 @@ the binary and says which waves it started and what each carried; membership in 
 A check a newer release tightened, refusing a cycle that passed under an older one, is accepted by a person in the
 approval ledger rather than rebuilt for (D-237).
 
+**Nothing goes wrong unseen, and the host's trouble is not the work's** (D-239). A run reports each event as it
+happens -- a wave started, a document written, a round clean, a cycle merged, and a heartbeat when nothing lands -- each
+at a level, info, warning or error, to the person waiting and to the run's log, `.sdlc/logs/<kind>-<id>.log` in the main
+checkout, which ignores itself and is read back by nothing. Every warning and error is kept in the wave's or the
+series' record too, so a status and the pull request lead with it; on a pipeline each is the platform's annotation. **A
+process its host would not run** -- a usage limit, a failed service, one that exited failing having done nothing -- is
+never a verdict on its item: the wave waits, to the limit's reset when the host names it, and runs the step again; a
+host no wait mends stops the wave partway. **An item stops once in a series**: one a wave could not plan waits for a
+person, and no later wave is handed it.
+
 **The series is the unit a person accepts or rejects**, at its one pull request, and the report names what depends
 on what so the cost of reverting part of it can be seen. A rejected series is abandoned in one step:
 `.sdlc/series/<id>/abandoned.md`, which a person places, abandons every cycle that exists only in the series; an
@@ -7849,6 +7859,45 @@ mentioned the command.
 nobody agreed to govern -- produces drafts on a local branch, which bind nothing until a person places them and
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
+
+### D-239 — A run says what it is doing as it goes, every warning and error reaches the person, and a host that is out is waited out rather than blamed
+
+**Governs:** §10.6
+
+**Decision.** A wave and a series report each event at a level -- info, warning or error -- to whoever is listening and
+to the run's log, `.sdlc/logs/<wave or series>-<id>.log` in the main checkout: one line each with its time, in a folder
+that carries its own `.gitignore` and that nothing reads back. A watch reports each commit a running step makes on its
+branch -- each document and round as `to-plan` commits it, each step of a build -- and, every ten minutes, what is
+running, for how long and its last step. Every warning and error is also kept in the wave's or the series' record, as
+`alerts`, which `sdlc series status` and `sdlc wave status` show first under *Needs attention* and the run's pull request
+under *Warnings and errors*; on GitHub Actions and Azure DevOps each is raised as the platform's annotation, and the
+factory keeps the log as its `sdlc-logs` artifact. A process that ended on its host's account is told apart from one
+that failed at its work, from what the host said and whether it committed anything: **a usage limit** is waited out to
+the reset the host names, with a margin, or half an hour; **a failed service**, or a process that exited failing having
+done nothing, five minutes more each time in a row; then the step runs again, its item never recorded as stopped or
+taken out. **A host no wait mends** -- signed out, out of credit, not installed -- or waiting past twelve hours, or six
+failures in a row, stops the wave partway, which running it again continues (D-230). **An item a wave could not plan is
+handed to no later wave of the series**: it waits for a person. Why an item stopped records what the process's ending
+said and what its host handed back, together.
+
+**Why.** A real series ran two waves of real work, then its host reached a usage limit. Every process it started exited
+1 at once; each was recorded as an item that could not be planned, with the reason *claude exited 1 and said nothing*
+-- the host's own message, in its answer, was dropped for the exit's. Stopping an item counted as settling something, so
+the series started the next wave with the same fifteen items, and did so once a minute for two and a half hours: 143
+empty waves and about 2,600 commits on its branch, until the limit reset and the next wave planned normally. Nothing
+told anybody. The series' branch moves only when a wave merges, so a session that read it called a working wave hung.
+Each half of that is a fix: the host's trouble is not the item's, and an item that does stop cannot be taken again; and
+a person told as it happens, with the warnings and errors raised rather than left in a log, is never the last to know.
+
+**Rejected.** *Stopping the series on the first usage limit*: a series is meant to run unattended overnight, and a limit
+resets on its own; stopping means a person restarts by hand what a wait would have carried, while the error is still
+raised. *A log the framework reads back* -- for status, or to decide what to retry: an ignored file a tool trusts is
+state that can be missing or stale without anybody seeing, the trap the reports folder names; what must last goes in
+the records. *The log in the run's worktree*: worktrees are removed as a run goes and when it is cleaned up, and the
+main checkout is the one place a person always knows to look. *Counting a wave's failed launches to stop the series*:
+a launch the host refused says nothing about the work, so the bound is on waiting, and a step that gets through clears
+it. *A warning that stops the run*: a warning is what the run carried on past; only an error that leaves nothing
+to work stops it.
 
 ### D-238 — The factory is started with one command, worked out from what the solution records
 

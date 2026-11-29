@@ -84,6 +84,13 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, ApprovalReq
     /// <summary>The file a person places to reject the series, in its folder.</summary>
     public const string AbandonedFileName = "abandoned.md";
 
+    /// <summary>
+    /// The warnings and errors the series met itself, between its waves -- a push that failed, a wave that could not
+    /// start -- or null when it met none (D-239). Each wave keeps its own in its record.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Runs.RunAlert>? Alerts { get; init; }
+
     private static readonly JsonSerializerOptions _options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -181,6 +188,11 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, ApprovalReq
     /// <returns><c>successor:&lt;slug&gt;</c> for a successor, else the cycle id.</returns>
     public static string KeyOf(SeriesItemKind kind, string reference) =>
         kind == SeriesItemKind.Successor ? "successor:" + reference : reference;
+
+    /// <summary>The record with one more warning or error.</summary>
+    /// <param name="alert">What happened.</param>
+    /// <returns>The new record.</returns>
+    public SeriesRecord WithAlert(Runs.RunAlert alert) => this with { Alerts = [.. Alerts ?? [], alert] };
 
     /// <summary>The record with its list frozen.</summary>
     /// <param name="scope">Everything it may take, in order.</param>

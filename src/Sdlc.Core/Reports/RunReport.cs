@@ -201,6 +201,22 @@ public static class RunReport
             text.Append('\n');
         }
 
+        if (waves.Any(wave => wave.Alerts is { Count: > 0 }))
+        {
+            text.Append("### Warnings and errors\n\n");
+            text.Append("What went wrong while the run worked, and what it did about it (D-239).\n\n");
+
+            foreach (WaveRecord wave in waves)
+            {
+                foreach (RunAlert alert in wave.Alerts ?? [])
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"- {WaveReport.Line(alert)}{In(wave)}\n");
+                }
+            }
+
+            text.Append('\n');
+        }
+
         if (waves.Any(wave => wave.Stopped.Count > 0))
         {
             text.Append("### Needs a person\n\n");

@@ -1700,9 +1700,10 @@ static async Task<int> WaveRunCommand(Workspace workspace, CommandLine line, int
         $"Running wave {run} in {workspace.SolutionRoot}: each cycle planned if it needs it, built in a worktree of its own, and merged into wave/{run} with the suite run on the result{(line.HasOption("no-pr") ? string.Empty : ", then its one pull request")}. It asks nothing, and this waits for it."))
         .ConfigureAwait(false);
     await ToolsInEffect(workspace.SolutionRoot).ConfigureAwait(false);
+    Sdlc.Core.Runs.RunLog log = await RunLogFor(workspace, RunKind.Wave, run).ConfigureAwait(false);
 
     Result<Sdlc.Core.Runs.RunWave.Response> ran = await workspace
-        .Send<Sdlc.Core.Runs.RunWave.Command, Sdlc.Core.Runs.RunWave.Response>(new Sdlc.Core.Runs.RunWave.Command(run, plugin, null, buffer, new ConsoleProgress()))
+        .Send<Sdlc.Core.Runs.RunWave.Command, Sdlc.Core.Runs.RunWave.Response>(new Sdlc.Core.Runs.RunWave.Command(run, plugin, null, buffer, log))
         .ConfigureAwait(false);
 
     if (ran.IsFailed)
@@ -1895,9 +1896,10 @@ static async Task<int> SeriesRunCommand(Workspace workspace, CommandLine rest)
         $"Running series {id} in {workspace.SolutionRoot}. For each wave this starts a process to plan it, builds its cycles a few at a time in processes of their own, merges each that passes into series/{id} with the suite run on the result, and records the wave; then one pull request. It asks nothing, and this waits for it."))
         .ConfigureAwait(false);
     await ToolsInEffect(workspace.SolutionRoot).ConfigureAwait(false);
+    Sdlc.Core.Runs.RunLog log = await RunLogFor(workspace, RunKind.Series, id).ConfigureAwait(false);
 
     Result<DriveSeries.Response> driven = await workspace
-        .Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(id, plugin, new ConsoleProgress()))
+        .Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(id, plugin, log))
         .ConfigureAwait(false);
 
     if (driven.IsFailed)
@@ -1922,6 +1924,18 @@ static async Task<int> SeriesRunCommand(Workspace workspace, CommandLine rest)
     }
 
     return ExitCode.Ok;
+}
+
+// A run's log in the main checkout, every event also on standard error as it happens, and where it is said first so a
+// person or an agent watching knows what to follow (D-239).
+static async Task<Sdlc.Core.Runs.RunLog> RunLogFor(Workspace workspace, RunKind kind, string id)
+{
+    string path = Sdlc.Core.Runs.RunLog.PathFor(Sdlc.Core.Runs.RunLog.MainCheckout(workspace.Repository, workspace.SolutionRoot), kind, id);
+    await Console.Error.WriteLineAsync(string.Create(
+        CultureInfo.InvariantCulture,
+        $"Its log, one line per event, each WARNING and ERROR marked: {path}"))
+        .ConfigureAwait(false);
+    return new Sdlc.Core.Runs.RunLog(path, new ConsoleProgress(TimeProvider.System), TimeProvider.System);
 }
 
 // The plugin this release carries, which the build's process loads so it runs the release the solution pins.
@@ -3995,8 +4009,51 @@ static async Task<int> Unknown(string verb)
     return ExitCode.Usage;
 }
 
-// Each line a run's driver reports, on standard error as it happens, for the person waiting on a run that takes hours.
-internal sealed class ConsoleProgress : IProgress<string>
+// Each event a run's driver reports, on standard error as it happens, for the person waiting on a run that takes hours.
+// A warning or an error is marked, and on a pipeline is raised as the platform's own annotation too, so it reaches the
+// run's summary rather than staying deep in its log (D-239).
+internal sealed class ConsoleProgress(TimeProvider clock) : IProgress<Sdlc.Core.Runs.RunEvent>
 {
-    public void Report(string value) => Console.Error.WriteLine(value);
+    public void Report(Sdlc.Core.Runs.RunEvent value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        string time = clock.GetUtcNow().ToString("HH:mm", CultureInfo.InvariantCulture);
+        string message = value.Message.ReplaceLineEndings(" ");
+
+        switch (value.Level)
+        {
+            case Sdlc.Core.Runs.RunEventLevel.Info:
+                Console.Error.WriteLine(time + " " + message);
+                return;
+            case Sdlc.Core.Runs.RunEventLevel.Warning:
+                Console.Error.WriteLine(time + " WARNING: " + message);
+                break;
+            default:
+                Console.Error.WriteLine(time + " ERROR: " + message);
+                break;
+        }
+
+        string? annotation = PipelineAnnotation(value.Level, message);
+
+        if (annotation is not null)
+        {
+            Console.Out.WriteLine(annotation);
+        }
+    }
+
+    // GitHub Actions and Azure DevOps each read their own logging command from standard output.
+    internal static string? PipelineAnnotation(Sdlc.Core.Runs.RunEventLevel level, string message)
+    {
+        string kind = level == Sdlc.Core.Runs.RunEventLevel.Error ? "error" : "warning";
+
+        if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return "::" + kind + "::" + message.Replace("%", "%25", StringComparison.Ordinal).Replace("\r", "%0D", StringComparison.Ordinal).Replace("\n", "%0A", StringComparison.Ordinal);
+        }
+
+        return string.Equals(Environment.GetEnvironmentVariable("TF_BUILD"), "true", StringComparison.OrdinalIgnoreCase)
+            ? "##vso[task.logissue type=" + kind + "]" + message
+            : null;
+    }
 }

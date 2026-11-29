@@ -40,4 +40,25 @@ internal static class RunGit
         (int pushed, _) = await LongProcess.Git(root, cancellationToken, "push", "-u", "origin", branch).ConfigureAwait(false);
         return pushed == 0;
     }
+
+    /// <summary>Pushes a branch to <c>origin</c>, and says why when a push there was refused (D-239).</summary>
+    /// <param name="root">The working copy.</param>
+    /// <param name="branch">The branch.</param>
+    /// <param name="cancellationToken">The token.</param>
+    /// <returns>
+    /// Null when it reached the remote or there is no remote to reach; otherwise what git said, so a push that failed is
+    /// told to the person rather than read as one that was never asked for.
+    /// </returns>
+    public static async Task<string?> TryPush(string root, string branch, CancellationToken cancellationToken)
+    {
+        (int listed, string names) = await LongProcess.Git(root, cancellationToken, "remote").ConfigureAwait(false);
+
+        if (listed != 0 || !names.Split('\n', StringSplitOptions.TrimEntries).Contains("origin", StringComparer.Ordinal))
+        {
+            return null;
+        }
+
+        (int pushed, string said) = await LongProcess.Git(root, cancellationToken, "push", "-u", "origin", branch).ConfigureAwait(false);
+        return pushed == 0 ? null : "git push of " + branch + " failed: " + (said.Trim().Length > 0 ? said.Trim().ReplaceLineEndings(" ") : "git said nothing");
+    }
 }

@@ -50,8 +50,24 @@ sdlc series run --solution <the path it printed>
 **One command, and it drives the series itself**, starting a process for each step that needs one -- each wave's
 planning and judging, each cycle's build, the pull request at the end -- each with its tools named and **never with
 permission checks switched off**. It asks nothing and takes as long as it takes: run it where your host lets a long
-command finish, and tell the person in one line that the series has started and that you will report when it ends.
-**Never run a wave or a cycle yourself** in this session: if the command refuses, show what it said.
+command finish, and tell the person in one line that the series has started, where its log is, and that you will tell
+them as it goes. **Never run a wave or a cycle yourself** in this session: if the command refuses, show what it said.
+
+## Keep the person told
+
+**Nobody waits blind** (D-239). The command reports every event on standard error as it happens, and the same lines go
+to the run's log, whose path it prints first: `.sdlc/logs/series-<id>.log` in the main checkout. Follow one of them
+while it runs, if your host can watch a command's output or a file, and relay:
+
+- **every line marked `WARNING` or `ERROR`, at once and in full** -- a usage limit and when it resets, a push that
+  failed, an item that waits for a person, a build refused a command, a wave stopped partway. Say it is a warning or an
+  error, and what the series is doing about it: a limit is waited out on its own, so say that rather than asking
+  anything;
+- **the rest as one short line** each time something lands -- a wave started, a document written, a round clean, a
+  cycle merged -- never more than one a few minutes, and the heartbeat only when nothing else has been said for a while.
+
+The log is for reading. Never decide anything from it: `sdlc series status` reads the records, which keep every warning
+and error too, under *Needs attention*.
 
 ## Continue one that stopped
 
@@ -68,8 +84,8 @@ Show what `sdlc series run` printed verbatim, then:
 sdlc series status <id>
 ```
 
-verbatim -- each wave, what kind it was, each item and where it stands, the blockers it found, what it took out with
-the branch its work is on, and what needs a person -- and the pull request's link. **Close with one plain offer**:
+verbatim -- what needs attention first, then each wave, what kind it was, each item and where it stands, the blockers it
+found, what it took out with the branch its work is on, and what needs a person -- and the pull request's link. **Close with one plain offer**:
 *review the pull request -- merging accepts the whole series, report and all; to change anything in it, say what
 instead* (`/sdlc:remediate`), naming the cycle. **Rejecting it is one step**: `sdlc draft abandon --series <id>` prints
 the record a person places to stop every cycle that exists only in the series, with their reason; an approved cycle

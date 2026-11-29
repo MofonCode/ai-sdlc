@@ -55,6 +55,25 @@ that cycle. The list of changed checks starts empty and grows with the release t
 **The factory starts with one command** (D-238): `sdlc factory run [--buffer <n>]` starts the factory pipeline on its
 platform through `gh` or `az`, signed in as you, on the integration branch.
 
+**A run says what it is doing, and nothing goes wrong unseen** (D-239). A real series hit a usage limit, recorded every
+item it then tried as *could not be planned -- claude exited 1 and said nothing*, counted that as progress, and started
+143 empty waves, one a minute, until the limit reset. Nobody was told. Now:
+
+- **A host that is out is waited out.** A usage limit, a failed service, or a process that exited failing having done
+  nothing is never recorded against its item: the wave waits -- to the reset the host names, or half an hour -- and runs
+  the step again. Signed out, out of credit or no `claude` stops the wave partway, which running it again continues.
+- **An item stops once in a series.** One a wave could not plan waits for a person, and no later wave is handed it. Why
+  it stopped keeps what the host said, not only the exit code.
+- **Every event, as it happens**: a wave started, each document and round its steps commit, a cycle built or merged, and
+  every ten minutes what is running and for how long. They go to standard error and to the run's log,
+  `.sdlc/logs/<wave or series>-<id>.log` in the main checkout, ignored by git; `sdlc series run` and `sdlc wave run`
+  print its path first.
+- **Every warning and error reaches the person.** Each is marked in the log, kept in the record, shown first in `sdlc
+  series status` and `sdlc wave status` under *Needs attention*, and listed in the run's pull request; on a pipeline it is
+  raised as the platform's annotation, and the factory keeps the log as its `sdlc-logs` artifact. A push that failed is
+  one of them now, where before it passed unseen. `sdlc series status` also says an open wave's last activity.
+- The series skill follows the log and relays each warning and error as it lands.
+
 **What moving to it asks.** Nothing to write by hand. It is a minor because planning and verify now refuse what
 only the pull-request check refused before — a plan with a shape problem stops in planning, and a verdict with a stray
 section is refused where it is written rather than after the build — because a run now leaves a cycle out of its pull
@@ -70,6 +89,8 @@ request rather than stopping on it, and because commands, skills and records cha
 - A series started before 0.61 is best abandoned and started again: its waves were recorded in the old shape.
 - The merge runs your suite on the run's machine, so a run takes a little longer per cycle, and the build and test
   commands must work there unattended, as an evidence run's already do.
+- Wave and series records may carry `alerts`; a binary before 0.61 reads past the key. Run `sdlc factory` to write the
+  pipeline's new step that keeps the run's log.
 
 ## 0.60
 
