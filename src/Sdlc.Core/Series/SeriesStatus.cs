@@ -60,7 +60,8 @@ public static class SeriesStatus
     /// <param name="Forecast">The backlog, judged against the series branch when it exists here.</param>
     /// <param name="Onto">The branch the forecast was judged against, or null for the integration branch.</param>
     /// <param name="WaveRecords">Each wave's own record, by its id, where the working copy has it.</param>
-    public sealed record Response(SeriesRecord Record, IReadOnlyList<ItemState> Items, ReadSuccessors.Response Forecast, string? Onto, IReadOnlyDictionary<string, Runs.WaveRecord>? WaveRecords = null);
+    /// <param name="Activity">The last thing the wave still open did, and when, or null when none is open (D-239).</param>
+    public sealed record Response(SeriesRecord Record, IReadOnlyList<ItemState> Items, ReadSuccessors.Response Forecast, string? Onto, IReadOnlyDictionary<string, Runs.WaveRecord>? WaveRecords = null, string? Activity = null);
 
     /// <summary>Where one cycle of a run stands, in a word or two: abandoned, built and its outcome, or how far planned.</summary>
     /// <param name="cycle">The cycle.</param>
@@ -155,6 +156,17 @@ public static class SeriesStatus
         if (record.Stopped is { } why)
         {
             text.AppendLine("It stopped: " + why);
+        }
+
+        // What went wrong comes first, the series' own and every wave's, so a status never hides it under the list (D-239).
+        IEnumerable<Runs.RunAlert> alerts = (record.Alerts ?? [])
+            .Concat(record.Waves.SelectMany(wave => wave.Wave is { } waveId && status.WaveRecords?.GetValueOrDefault(waveId) is { } own ? own.Alerts ?? [] : []))
+            .OrderBy(alert => alert.At);
+        text.Append(Runs.WaveReport.Attention(alerts));
+
+        if (status.Activity is { } activity)
+        {
+            text.AppendLine(activity);
         }
 
         if (record.Scope is { Count: > 0 } scope)
@@ -263,6 +275,7 @@ public static class SeriesStatus
             SeriesRecord record = read.Value.Resolved(await ReadSuccessors.Starts(root, cancellationToken).ConfigureAwait(false));
             Dictionary<string, Runs.WaveRecord> waves = new(StringComparer.Ordinal);
             List<ItemState> items = [];
+            string? activity = null;
 
             foreach (SeriesWave wave in record.Waves)
             {
@@ -274,6 +287,13 @@ public static class SeriesStatus
                     string where = repository.Worktrees(root).FirstOrDefault(tree => tree.Branch == RunBranch.NameOf(RunKind.Wave, waveId)).Path ?? root;
                     own = (await Runs.WaveRecord.Read(where, waveId, cancellationToken).ConfigureAwait(false)).ValueOrDefault
                         ?? (await Runs.WaveRecord.Read(root, waveId, cancellationToken).ConfigureAwait(false)).ValueOrDefault;
+
+                    // The series' branch moves only when a wave merges: the open wave's own branch, and the branches of
+                    // the steps it is running, say whether it is alive.
+                    if (wave.Done is null)
+                    {
+                        activity = LastActivity(root, waveId);
+                    }
 
                     if (own is not null)
                     {
@@ -298,7 +318,24 @@ public static class SeriesStatus
 
             return forecast.IsFailed
                 ? forecast.ToResult<Response>()
-                : Result.Ok(new Response(record, items, forecast.Value, onto, waves));
+                : Result.Ok(new Response(record, items, forecast.Value, onto, waves, activity));
+        }
+
+        /// <summary>The newest commit on the open wave's branch or any branch its steps work on, as a line a person reads.</summary>
+        private string? LastActivity(string root, string waveId)
+        {
+            Result<string> newest = repository.Git(
+                root,
+                "for-each-ref --sort=-committerdate --count=1 --format=\"%(committerdate:iso-strict)%09%(refname:short)%09%(subject)\" refs/heads/wave/" + waveId + " refs/heads/wave-work/" + waveId + "-* refs/heads/cycle/*/build-unattended");
+
+            if (newest.IsFailed || newest.Value.Trim().Split('\t') is not [string at, string branch, string subject])
+            {
+                return null;
+            }
+
+            return DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset when)
+                ? string.Create(CultureInfo.InvariantCulture, $"Last activity: {when.ToUniversalTime():yyyy-MM-dd HH:mm} UTC on {branch} -- {subject}")
+                : null;
         }
     }
 }

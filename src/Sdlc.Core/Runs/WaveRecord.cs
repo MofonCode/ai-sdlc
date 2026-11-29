@@ -78,6 +78,13 @@ public sealed record WaveRecord(
     /// <summary>The cycle buffer when nobody says (D-236).</summary>
     public const int DefaultBuffer = 2;
 
+    /// <summary>
+    /// The warnings and errors it met -- a usage limit waited out, a push that failed, a build refused a command -- or null
+    /// when it met none (D-239). Kept here so a status and the pull request show them once the run's log is gone.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RunAlert>? Alerts { get; init; }
+
     /// <summary>The waves' folder's name, under <c>.sdlc/</c>.</summary>
     public const string DirectoryName = "waves";
 
@@ -191,6 +198,11 @@ public sealed record WaveRecord(
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(this, _options) + "\n", cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>The record with one more warning or error.</summary>
+    /// <param name="alert">What happened.</param>
+    /// <returns>The new record.</returns>
+    public WaveRecord WithAlert(RunAlert alert) => this with { Alerts = [.. Alerts ?? [], alert] };
 
     /// <summary>What the wave took out of a cycle, when it did.</summary>
     /// <param name="cycle">The cycle's id.</param>

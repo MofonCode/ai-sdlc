@@ -530,6 +530,11 @@ public sealed class PublicSurfaceTests
         "Sdlc.Core.Runs.MergeIntoRun+Response",
         "Sdlc.Core.Runs.MergeRun",
         "Sdlc.Core.Runs.Opened",
+        "Sdlc.Core.Runs.RunAlert",
+        "Sdlc.Core.Runs.RunEvent",
+        "Sdlc.Core.Runs.RunEventLevel",
+        "Sdlc.Core.Runs.RunEvents",
+        "Sdlc.Core.Runs.RunLog",
         "Sdlc.Core.Runs.RunPullRequest",
         "Sdlc.Core.Runs.RunPullRequest+Command",
         "Sdlc.Core.Runs.RunPullRequest+Response",
@@ -690,6 +695,8 @@ public sealed class PublicSurfaceTests
         // binary a pull request restores.
         "Sdlc.Core.AgentExit",
         "Sdlc.Core.AgentLaunch",
+        "Sdlc.Core.HostTrouble",
+        "Sdlc.Core.HostTroubleKind",
         "Sdlc.Core.CliAgentProcess",
         // The commands this release answers and the ones it retired: the CLI answers a retired one from it, and doctor
         // reads it for a retired command a file only a person writes still names (D-224).

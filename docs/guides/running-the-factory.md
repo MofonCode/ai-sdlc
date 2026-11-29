@@ -67,6 +67,12 @@ It writes `.azuredevops/sdlc-factory.yml` or `.github/workflows/sdlc-factory.yml
    its list can be worked, and opens **one pull request**, led by the series' report: what each cycle did, the
    blockers its waves found, what was taken out, and what needs a person
 4. publishes the sitrep as the run's summary, whatever happened above
+5. keeps the run's log as its `sdlc-logs` artifact: one line per event, each warning and error marked (D-239)
+
+**Nothing goes wrong unseen.** Each warning and error the series meets — a usage limit, a push that failed, an item
+that waits for a person — is raised as the platform's own annotation, so it is on the run's summary page rather than
+deep in its log, and it is kept in the series' records, so the pull request lists it. A usage limit is waited out to
+its reset and the run carries on; the run's time limit still bounds the whole.
 
 **Start it** from the Actions tab or Pipelines > Run pipeline, or from a terminal — `gh workflow run
 sdlc-factory.yml`, `az pipelines run --name <its name>` — with `buffer` set to how many cycles each wave may have in

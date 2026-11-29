@@ -336,6 +336,7 @@ public static class Templates
             "| `series/<id>/series.json` | a series' record: the approval setting it started under, its list, its cycle buffer, and each wave it started with what that wave carried; `sdlc series status` | `sdlc series start`, `sdlc series run`; `sdlc harvest close` deletes the folder with the last cycle it lists |",
             "| `waves/<id>/wave.json` | a wave's record: what it took, and what it took out, released, could not plan and the blockers it wrote; `sdlc wave status` | `sdlc wave run` |",
             "| `series/<id>/abandoned.md` | why a series stopped, which stops every cycle that exists only in the series | a person, by hand |",
+            "| `logs/<kind>-<id>.log` | a run's log: one line per event of a wave or a series, each warning and error marked. Ignored by git, and read back by nothing | `sdlc wave run`, `sdlc series run` |",
             string.Empty,
             "Seven of those are written only by a person. No tool writes them; a tool prints or drafts what",
             "belongs in them and the person places it. The pre-tool hook denies every agent write to all seven,",

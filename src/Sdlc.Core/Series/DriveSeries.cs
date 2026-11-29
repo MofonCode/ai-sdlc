@@ -25,6 +25,11 @@ namespace Sdlc.Core.Series;
 /// <para><strong>It stops when nothing on its list can be worked unattended</strong>: a wave that takes nothing, or
 /// that settles nothing, ends it. A wave stopped partway -- a usage limit, a process killed -- is picked up where it
 /// stopped the next time it runs.</para>
+/// <para><strong>An item stops once in a series</strong> (D-239). One a wave could not plan waits for a person, so it
+/// leaves the pool every later wave is handed. Otherwise each wave takes it again, stops it again and counts that as
+/// settling something, and the series never ends -- what a real series did for 143 waves, while its host was out.</para>
+/// <para><strong>Nothing goes wrong unseen.</strong> Each warning and error is reported as it happens, and the ones of
+/// its own -- a push that failed, a wave that could not run -- are kept in its record as well.</para>
 /// </remarks>
 public static class DriveSeries
 {
@@ -42,7 +47,7 @@ public static class DriveSeries
     /// <param name="Id">The series.</param>
     /// <param name="PluginDirectory">This release's skills, which every process its waves start loads.</param>
     /// <param name="Progress">Told one line at each step, for the person waiting.</param>
-    public sealed record Command(string Id, string PluginDirectory, IProgress<string>? Progress = null) : IRequest<Response>;
+    public sealed record Command(string Id, string PluginDirectory, IProgress<RunEvent>? Progress = null) : IRequest<Response>;
 
     /// <summary>How the run ended.</summary>
     /// <param name="Record">The series' record, as last written.</param>
@@ -79,7 +84,7 @@ public static class DriveSeries
 
                     if (fresh.IsFailed)
                     {
-                        return Result.Ok(new Response(record, string.Join("; ", fresh.Errors.Select(error => error.Message)), null));
+                        return Stop(record, string.Join("; ", fresh.Errors.Select(error => error.Message)), request);
                     }
 
                     record = fresh.Value;
@@ -91,23 +96,30 @@ public static class DriveSeries
 
                 if (place.IsFailed)
                 {
-                    return Result.Ok(new Response(record, string.Join("; ", place.Errors.Select(error => error.Message)), null));
+                    return Stop(record, string.Join("; ", place.Errors.Select(error => error.Message)), request);
                 }
 
-                request.Progress?.Report(Said($"Wave {wave.Number} ({id}) starts."));
-                IReadOnlyList<string> pool = record.Pool(await Blockers(branch, cancellationToken).ConfigureAwait(false), record.Cycles.Select(cycle => cycle.ToString()));
+                request.Progress.Info(Said($"Wave {wave.Number} ({id}) starts."));
+                IReadOnlySet<string> stopped = await StoppedBefore(root, record, id, cancellationToken).ConfigureAwait(false);
+                IReadOnlyList<string> pool = [.. record.Pool(await Blockers(branch, cancellationToken).ConfigureAwait(false), record.Cycles.Select(cycle => cycle.ToString())).Where(key => !stopped.Contains(key))];
+
+                if (stopped.Count > 0)
+                {
+                    request.Progress.Info(Said($"Off the list, each waiting for a person after an earlier wave could not plan it: {string.Join(", ", stopped.Order(StringComparer.Ordinal))}."));
+                }
                 Result<RunWave.Response> ran = await waves
                     .Run(place.Value, new RunWave.Command(id, request.PluginDirectory, pool, record.Buffer, request.Progress), cancellationToken)
                     .ConfigureAwait(false);
 
                 if (ran.IsFailed)
                 {
-                    return Result.Ok(new Response(record, Said($"Wave {wave.Number} could not run: {string.Join("; ", ran.Errors.Select(error => error.Message))}"), null));
+                    return Stop(record, Said($"Wave {wave.Number} could not run: {string.Join("; ", ran.Errors.Select(error => error.Message))}"), request);
                 }
 
                 if (ran.Value.Record.Closed is null)
                 {
-                    return Result.Ok(new Response(record, Said($"Wave {wave.Number} stopped partway. Running the series again picks it up where it stopped."), null));
+                    string why = ran.Value.Record.Alerts?.LastOrDefault(alert => alert.Level == RunEventLevel.Error)?.Message is { } last ? " " + last : string.Empty;
+                    return Stop(record, Said($"Wave {wave.Number} stopped partway.{why} Running the series again picks it up where it stopped."), request);
                 }
 
                 // Nothing on the list could be taken: the series has worked everything it can unattended.
@@ -116,7 +128,7 @@ public static class DriveSeries
                     record = record with { Waves = [.. record.Waves.Take(record.Waves.Count - 1)] };
                     await Write(record, Said($"Series {request.Id}: nothing left it can work"), cancellationToken).ConfigureAwait(false);
                     await Discard(root, id, place.Value, cancellationToken).ConfigureAwait(false);
-                    request.Progress?.Report("Nothing left on the list can be worked unattended.");
+                    request.Progress.Info("Nothing left on the list can be worked unattended.");
                     break;
                 }
 
@@ -124,32 +136,82 @@ public static class DriveSeries
 
                 if (merged.IsFailed)
                 {
-                    return Result.Ok(new Response(record, string.Join("; ", merged.Errors.Select(error => error.Message)), null));
+                    return Stop(record, string.Join("; ", merged.Errors.Select(error => error.Message)), request);
                 }
 
-                request.Progress?.Report(merged.Value);
+                request.Progress.Info(merged.Value);
                 record = record.WithWaveDone(
                     clock.GetUtcNow(),
                     [.. ran.Value.Record.Items.Select(item => item with { Cycle = ran.Value.Items.FirstOrDefault(state => state.Item == WaveRecord.KeyOf(item))?.Cycle ?? item.Cycle })]);
                 await Write(record, Said($"Series {request.Id}: wave {wave.Number} merged"), cancellationToken).ConfigureAwait(false);
-                await RunGit.Push(root, branch, cancellationToken).ConfigureAwait(false);
+                record = await Pushed(record, branch, request, cancellationToken).ConfigureAwait(false);
                 await LongProcess.Git(root, cancellationToken, "worktree", "remove", "--force", place.Value).ConfigureAwait(false);
 
                 if (!ran.Value.MadeProgress)
                 {
-                    request.Progress?.Report(Said($"Wave {wave.Number} merged nothing and settled nothing, so nothing more can be worked unattended."));
+                    request.Progress.Info(Said($"Wave {wave.Number} merged nothing and settled nothing, so nothing more can be worked unattended."));
                     break;
                 }
             }
 
-            request.Progress?.Report("Opening the series' pull request.");
+            request.Progress.Info("Opening the series' pull request.");
             Result<RunPullRequest.Response> opened = await mediator
                 .Send<RunPullRequest.Command, RunPullRequest.Response>(new RunPullRequest.Command(RunKind.Series, request.Id, request.PluginDirectory), cancellationToken)
                 .ConfigureAwait(false);
 
-            return opened.IsFailed
-                ? opened.ToResult<Response>()
-                : Result.Ok(new Response(record, opened.Value.Stopped, opened.Value.Said));
+            if (opened.IsFailed)
+            {
+                request.Progress.Error("The series' pull request could not be opened: " + string.Join("; ", opened.Errors.Select(error => error.Message)));
+                return opened.ToResult<Response>();
+            }
+
+            if (opened.Value.Stopped is { } unopened)
+            {
+                request.Progress.Error("The series' pull request was not opened: " + unopened);
+            }
+
+            return Result.Ok(new Response(record, opened.Value.Stopped, opened.Value.Said));
+        }
+
+        /// <summary>
+        /// Every item a wave of this series could not plan, before the one now starting: each waits for a person, so no
+        /// later wave takes it again (D-239).
+        /// </summary>
+        private static async Task<IReadOnlySet<string>> StoppedBefore(string root, SeriesRecord record, string current, CancellationToken cancellationToken)
+        {
+            HashSet<string> ours = new(record.Waves.Select(wave => wave.Wave).OfType<string>().Where(wave => wave != current), StringComparer.Ordinal);
+
+            return new HashSet<string>(
+                (await WaveRecord.All(root, cancellationToken).ConfigureAwait(false))
+                    .Where(wave => ours.Contains(wave.Id))
+                    .SelectMany(wave => wave.Stopped)
+                    .Select(stopped => stopped.Item),
+                StringComparer.Ordinal);
+        }
+
+        /// <summary>Stops the series before its pull request, telling whoever is listening, as an error.</summary>
+        private static Result<Response> Stop(SeriesRecord record, string why, Command request)
+        {
+            request.Progress.Error("The series stopped before its pull request: " + why);
+            return Result.Ok(new Response(record, why, null));
+        }
+
+        /// <summary>Pushes the series' branch, and records a push that failed rather than letting it pass unseen.</summary>
+        private async Task<SeriesRecord> Pushed(SeriesRecord record, string branch, Command request, CancellationToken cancellationToken)
+        {
+            string? failed = await RunGit.TryPush(solution.Path, branch, cancellationToken).ConfigureAwait(false);
+
+            if (failed is null)
+            {
+                return record;
+            }
+
+            string message = failed + " The series' work is on this machine only until it is pushed.";
+            request.Progress.Warning(message);
+            record = record.WithAlert(new RunAlert(clock.GetUtcNow(), RunEventLevel.Warning, message));
+            await Write(record, Said($"Series {record.Id}: warning"), cancellationToken).ConfigureAwait(false);
+            await RunGit.TryPush(solution.Path, branch, cancellationToken).ConfigureAwait(false);
+            return record;
         }
 
         /// <summary>Records the next wave started, then opens its branch from the series' latest, which carries that record.</summary>

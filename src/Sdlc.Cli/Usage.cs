@@ -163,7 +163,12 @@ internal static class Usage
                                      needs written and the cycle parked, then nothing more starts,
                                      what runs finishes and the wave closes -- or taken out, its
                                      branch pushed. Then, unless --no-pr, the wave's one pull
-                                     request. Refused off a wave's branch. --solution names its
+                                     request. A usage limit or a failed service is waited out and
+                                     the step run again; a host no wait mends stops the wave
+                                     partway. Each event goes to standard error and to
+                                     .sdlc/logs/wave-<id>.log in the main checkout, each WARNING
+                                     and ERROR marked, and each warning and error is kept in the
+                                     record too. Refused off a wave's branch. --solution names its
                                      worktree.
             wave defer <cycle> --needs <slug> --what <line> --why <reason> [--test <name> --results <file>]
                                      Write a blocker a wave found as a successor that blocks the
@@ -193,17 +198,22 @@ internal static class Usage
                                      stands, which of its steps its own files show done, and each
                                      wave's blockers found, cycles taken out, items released and
                                      items needing a person; then the backlog judged against the
-                                     series branch.
+                                     series branch. Every warning and error its waves met comes
+                                     first, under Needs attention, and an open wave's last
+                                     activity after it.
             series run [<id>]        Run the series to its end from its worktree: start a wave from
                                      the series' latest, handing it the list; when it closes, merge
                                      it into series/<id> -- reusing the wave's last test run when
                                      the series did not move, else testing the merge -- copy what it
                                      carried into the record and push; and start the next, until a
                                      wave takes nothing. Then take in the integration branch if it
-                                     moved, tested the same way, and start /sdlc:pr --run. Exits
-                                     non-zero when it stops before its pull request. --solution
-                                     names the worktree 'series start' printed. The factory runs
-                                     this.
+                                     moved, tested the same way, and start /sdlc:pr --run. An item
+                                     a wave could not plan is handed to no later wave. Each event
+                                     goes to standard error and to .sdlc/logs/series-<id>.log in
+                                     the main checkout, each WARNING and ERROR marked; on a
+                                     pipeline each is raised as its annotation too. Exits non-zero
+                                     when it stops before its pull request. --solution names the
+                                     worktree 'series start' printed. The factory runs this.
             factory run [--buffer <n>] [--pipeline <name>]
                                      Start the factory on the recorded platform, through its own
                                      CLI signed in as you: 'gh workflow run sdlc-factory.yml' on

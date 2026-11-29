@@ -9,6 +9,36 @@ Why each change was made is `CONCEPT.md`'s, cited here by decision id rather tha
 number moves is in [`AGENTS.md`](AGENTS.md), under Releasing: a **minor** is where a change that can make a
 cycle block, or changes what a person or a stage writes, is announced.
 
+## 0.62
+
+**A run says what it is doing, and nothing goes wrong unseen** (D-239). A real series hit a usage limit, recorded every
+item it then tried as *could not be planned -- claude exited 1 and said nothing*, counted that as progress, and started
+143 empty waves, one a minute, until the limit reset. Nobody was told. Now:
+
+- **A host that is out is waited out.** A usage limit, a failed service, or a process that exited failing having done
+  nothing is never recorded against its item: the wave waits -- to the reset the host names, or half an hour -- and runs
+  the step again. Signed out, out of credit or no `claude` stops the wave partway, which running it again continues.
+- **An item stops once in a series.** One a wave could not plan waits for a person, and no later wave is handed it. Why
+  it stopped keeps what the host said, not only the exit code.
+- **Every event, as it happens**: a wave started, each document and round its steps commit, a cycle built or merged, and
+  every ten minutes what is running and for how long. They go to standard error and to the run's log,
+  `.sdlc/logs/<wave or series>-<id>.log` in the main checkout, ignored by git; `sdlc series run` and `sdlc wave run`
+  print its path first.
+- **Every warning and error reaches the person.** Each is marked in the log, kept in the record, shown first in `sdlc
+  series status` and `sdlc wave status` under *Needs attention*, and listed in the run's pull request; on a pipeline it is
+  raised as the platform's annotation, and the factory keeps the log as its `sdlc-logs` artifact. A push that failed is
+  one of them now, where before it passed unseen. `sdlc series status` also says an open wave's last activity.
+- The series skill follows the log and relays each warning and error as it lands.
+
+**What moving to it asks.** Nothing to write by hand. It is a minor because a series now ends where it looped before
+-- an item a wave could not plan is not taken again -- because a run's waits on its host change how long it takes and
+when it stops partway, and because the wave and series records gained a key:
+
+- Wave and series records may carry `alerts`. A binary before 0.62 reads past the key.
+- Run `sdlc factory` to write the pipeline's new step that keeps the run's log as an artifact.
+- A series whose waves stopped items before this release hands none of them to a later wave once it runs under 0.62:
+  each waits for a person, as its wave record says.
+
 ## 0.61
 
 **A run loses at most the step it was on** (D-233). Six changes, each from a way a real series lost more:

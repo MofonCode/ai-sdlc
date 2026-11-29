@@ -32,6 +32,7 @@ public static class WaveReport
         text.AppendLine(string.Create(
             CultureInfo.InvariantCulture,
             $"Wave {record.Id}, {kind}; at most {record.Buffer} cycle{(record.Buffer == 1 ? string.Empty : "s")} in progress at once; {(record.Closed is { } at ? $"closed {at:yyyy-MM-dd HH:mm} UTC" : "running, or stopped partway")}."));
+        text.Append(Attention(record.Alerts));
 
         if (record.Items.Count == 0)
         {
@@ -71,5 +72,43 @@ public static class WaveReport
         }
 
         return text.ToString();
+    }
+
+    /// <summary>
+    /// The warnings and errors a run met, first and marked, so nobody reads a run's report without seeing what went wrong
+    /// in it (D-239).
+    /// </summary>
+    /// <param name="alerts">What it met, oldest first, or null.</param>
+    /// <param name="indent">What each line starts with.</param>
+    /// <returns>The lines, each ending in a newline; nothing when it met none.</returns>
+    public static string Attention(IEnumerable<RunAlert>? alerts, string indent = "")
+    {
+        List<RunAlert> met = [.. alerts ?? []];
+
+        if (met.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        StringBuilder text = new();
+        text.AppendLine(indent + "Needs attention:");
+
+        foreach (RunAlert alert in met)
+        {
+            text.AppendLine(Line(alert, indent + "  "));
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>One warning or error as a line reads.</summary>
+    /// <param name="alert">It.</param>
+    /// <param name="indent">What the line starts with.</param>
+    /// <returns>The line, without a newline.</returns>
+    public static string Line(RunAlert alert, string indent = "")
+    {
+        ArgumentNullException.ThrowIfNull(alert);
+
+        return string.Create(CultureInfo.InvariantCulture, $"{indent}{(alert.Level == RunEventLevel.Error ? "ERROR" : "WARNING")} {alert.At:yyyy-MM-dd HH:mm} UTC: {alert.Message}");
     }
 }
