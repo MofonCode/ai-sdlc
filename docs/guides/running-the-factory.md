@@ -67,7 +67,7 @@ It writes `.azuredevops/sdlc-factory.yml` or `.github/workflows/sdlc-factory.yml
    its list can be worked, and opens **one pull request**, led by the series' report: what each cycle did, the
    blockers its waves found, what was taken out, and what needs a person
 4. publishes the sitrep as the run's summary, whatever happened above
-5. keeps the run's log as its `sdlc-logs` artifact: one line per event, each warning and error marked (D-239)
+5. keeps the run's log as its `sdlc-logs` artifact: one line per event, each warning and error marked, and only this run's: an earlier run's, left on an agent that is kept, is cleared before the series starts (D-239)
 
 **Nothing goes wrong unseen.** Each warning and error the series meets — a usage limit, a push that failed, an item
 that waits for a person — is raised as the platform's own annotation, so it is on the run's summary page rather than

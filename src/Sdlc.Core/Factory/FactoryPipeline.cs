@@ -128,8 +128,9 @@ public static class FactoryPipeline
                 "          git fetch origin",
                 "          sdlc sitrep | tee sitrep.md >> \"$GITHUB_STEP_SUMMARY\"",
                 string.Empty,
-                "      # The run's log, one line per event with each warning and error marked (D-239). It is ignored by git",
-                "      # and the agent is discarded, so it is kept here; the warnings and errors are on the run's summary too.",
+                "      # The run's log, one line per event with each warning and error marked (D-239). It is ignored by git,",
+                "      # so it is kept here; the series step clears an earlier run's on an agent that is kept. Each warning and",
+                "      # error is an annotation on the run as well.",
                 "      - name: the run's log",
                 "        if: always()",
                 "        uses: actions/upload-artifact@v4",
@@ -236,8 +237,8 @@ public static class FactoryPipeline
                 "              condition: always()",
                 string.Empty,
                 "            # The run's log, one line per event with each warning and error marked (D-239). It is ignored by",
-                "            # git and the agent is discarded, so it is kept here; the warnings and errors are on the run's",
-                "            # summary too.",
+                "            # git, so it is kept here; the series step clears an earlier run's on an agent that is kept. Each",
+                "            # warning and error is an annotation on the run as well.",
                 "            - script: mkdir -p \"$(Build.SourcesDirectory)/.sdlc/logs\"",
                 "              displayName: the run's log, found",
                 "              condition: always()",
@@ -262,12 +263,16 @@ public static class FactoryPipeline
     /// <para><strong>The worktree is the one line <c>sdlc series start</c> prints on standard output</strong>, so the
     /// step hands it to <c>sdlc series run --solution</c> without parsing anything. The series' process is started
     /// as a build's is: headless, its tools named, never with the permission checks off (D-183, D-202).</para>
+    /// <para><strong>An earlier run's logs are cleared first.</strong> They are ignored by git, so a checkout on a
+    /// self-hosted agent keeps them, and the run's artifact would carry every run before it (D-239).</para>
     /// </remarks>
     private static IEnumerable<string> Series(string indent)
     {
         yield return indent + "# The cycle buffer asked for: refused here, before anything starts, unless it is a whole number.";
         yield return indent + "BUFFER=\"$(printf '%s' \"${BUFFER:-2}\" | tr -d '[:space:]')\"";
         yield return indent + "case \"$BUFFER\" in ''|*[!0-9]*) echo \"buffer is a whole number of cycles, 1 or more: '$BUFFER' is not.\"; exit 1 ;; esac";
+        yield return indent + "# The logs an earlier run left on an agent that is kept: the artifact carries this run's alone.";
+        yield return indent + "rm -rf .sdlc/logs";
         yield return indent + "series=\"$(sdlc series start --buffer \"$BUFFER\")\" || exit 1";
         yield return indent + "sdlc series run --solution \"$series\"";
     }

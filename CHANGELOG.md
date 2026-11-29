@@ -39,6 +39,10 @@ when it stops partway, and because the wave and series records gained a key:
 - A series whose waves stopped items before this release hands none of them to a later wave once it runs under 0.62:
   each waits for a person, as its wave record says.
 
+**From 0.62.1 the factory's log artifact holds that run's log alone.** The log is ignored by git, so a checkout on a
+self-hosted agent kept every earlier run's and each artifact carried them all; the series step now clears them before
+it starts. Run `sdlc factory` to write it, which the upgrade pipeline does.
+
 ## 0.61
 
 **A run loses at most the step it was on** (D-233). Six changes, each from a way a real series lost more:
