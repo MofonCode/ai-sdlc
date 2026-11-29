@@ -118,6 +118,22 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_wave_builds_the_successor_it_planned_and_merges_it()
+    {
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Successors("chart");
+        var processes = new Processes(planAs: First);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes);
+
+        RunWave.ItemState chart = ran.Items.Single();
+        Assert.AreEqual(First, chart.Cycle, "Its planning opened the cycle the wave builds.");
+        Assert.AreEqual(1, processes.Builds, "A plan the wave wrote is built in the same wave, never left planned: " + string.Join(", ", processes.Prompts));
+        Assert.AreEqual(RunWave.MergedState, chart.State, string.Join("; ", ran.Record.TakenOut.Select(t => t.Cycle + ": " + t.Reason)));
+        Assert.IsTrue(File.Exists(Path.Combine(scratch.Root, "src", First + ".cs")));
+    }
+
+    [TestMethod]
     public async Task A_cycle_that_passed_on_its_branch_before_the_wave_stopped_is_merged_without_building_again()
     {
         using var scratch = Scratch.Create("wave/" + Run);
@@ -416,9 +432,10 @@ public sealed class RunMergeTests
 
     /// <summary>
     /// Every process a wave starts: a cycle's build writes a file and a verdict on its branch; judging a stop parks the
-    /// cycle on a blocker, as <c>sdlc wave defer</c> would, when told to; anything else does nothing.
+    /// cycle on a blocker, as <c>sdlc wave defer</c> would, when told to; planning a successor opens its cycle and writes
+    /// its plan, when told which cycle; anything else does nothing.
     /// </summary>
-    private sealed class Processes(string? blocked = null, string? deferTo = null) : IAgentProcess
+    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null) : IAgentProcess
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> prompts = new();
         private int running;
@@ -441,6 +458,14 @@ public sealed class RunMergeTests
                 string cycle = prompt.Split(' ')[prompt.Split(' ').ToList().IndexOf("--cycle") + 1];
                 Scratch.Write(launch.WorkingDirectory, ".sdlc/successors/" + deferTo + ".md", "---\nblocks: " + cycle + "\n---\n\n# Retry\n\n## Outcome\n\nRetry.\n\n## Why\n\nThe feed drops calls.\n");
                 Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + cycle + "/parked.md", new Parked([new SuccessorReference(null, deferTo)], null, "Needs the retry first.").Text());
+                return new AgentExit(0, false, null);
+            }
+
+            if (prompt.Contains("--step plan --item successor:", StringComparison.Ordinal) && planAs is not null)
+            {
+                string slug = prompt[(prompt.IndexOf("--item successor:", StringComparison.Ordinal) + "--item successor:".Length)..].Trim();
+                Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + planAs + "/intent.md", "---\nlead: successor:" + slug + "\n---\n\n# intent\n");
+                Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + planAs + "/plan.md", "# plan\n");
                 return new AgentExit(0, false, null);
             }
 
@@ -668,6 +693,19 @@ public sealed class RunMergeTests
             {
                 Kind = WaveKind.Given,
                 Items = [.. cycles.Select(id => new SeriesItem(SeriesItemKind.Approved, id, id))],
+            }).Write(Root, CancellationToken.None).Wait();
+
+            Git("add -A");
+            Git("commit -m \"Wave\"");
+        }
+
+        /// <summary>A wave's record taking the given successors, none of them planned yet, as a series hands them.</summary>
+        public void Successors(params string[] slugs)
+        {
+            (WaveRecord.Start(RunMergeTests.Run) with
+            {
+                Kind = WaveKind.Work,
+                Items = [.. slugs.Select(slug => new SeriesItem(SeriesItemKind.Successor, slug, null))],
             }).Write(Root, CancellationToken.None).Wait();
 
             Git("add -A");

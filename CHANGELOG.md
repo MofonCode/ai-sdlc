@@ -43,6 +43,12 @@ when it stops partway, and because the wave and series records gained a key:
 self-hosted agent kept every earlier run's and each artifact carried them all; the series step now clears them before
 it starts. Run `sdlc factory` to write it, which the upgrade pipeline does.
 
+**From 0.62.2 a wave builds what it planned** (D-234). Since 0.61 a wave marked an item done with once it started
+planning it, so a plan it wrote was never built: three real series planned their waves and built nothing. The planned
+cycle was not released either, so no later wave took it. Now a planned item is built in the same wave, or released if the
+wave closes first. Nothing to write by hand. A series stopped on this has its planned cycles in the record; abandon it and
+start another.
+
 ## 0.61
 
 **A run loses at most the step it was on** (D-233). Six changes, each from a way a real series lost more:

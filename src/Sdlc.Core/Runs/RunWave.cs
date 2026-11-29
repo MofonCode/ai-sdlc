@@ -420,6 +420,13 @@ public static class RunWave
 
                     pause.Worked();
 
+                    // An item was attempted for its planning alone: once planned, it is free to be built in this wave, and
+                    // released if the wave closes first. One that could not be planned reads as stopped, so it starts nothing.
+                    if (step.Planning && !parked)
+                    {
+                        attempted.Remove(step.Key);
+                    }
+
                     // A cycle parked -- on a cycle not merged, or on a blocker the wave just wrote -- closes the wave: what
                     // is running finishes, nothing more starts, and the blocker gets a wave of its own straight away (D-235).
                     if (parked && !closing)
