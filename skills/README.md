@@ -827,7 +827,7 @@ solution records and starts it through `gh` or `az`, signed in as the person (D-
 #### Syntax
 
 ```
-/sdlc:factory [--buffer <n>]
+/sdlc:factory [--buffer <n>] [--timeout <minutes>]
 ```
 
 #### Parameters
@@ -835,10 +835,12 @@ solution records and starts it through `gh` or `az`, signed in as the person (D-
 | Parameter | Description |
 |---|---|
 | `--buffer <n>` | how many cycles each wave has in progress at once, 2 when not given (D-236) |
+| `--timeout <minutes>` | the run's time limit, its spend ceiling, 30 to 2880 minutes; the pipeline's own 360 when not given (D-241) |
 
 #### Output
 
-The command it ran, and one line saying the factory started, on which branch and with what buffer.
+The command it ran, and one line saying the factory started, on which branch, with what buffer and inside what time
+limit.
 
 #### Refusals
 
@@ -846,6 +848,8 @@ The command it ran, and one line saying the factory started, on which branch and
 |---|---|---|
 | a local solution | `sdlc factory run` refuses | give it a remote and a platform first |
 | no factory pipeline written | refuses, naming `sdlc factory` | write it, merge it, set it up, then ask again |
+| a time limit outside 30 to 2880 minutes | `sdlc factory run` refuses | name one inside the range, or leave it out for 360 |
+| a time limit asked of a pipeline written before it could be picked | refuses, naming `sdlc factory` | write the pipeline again and merge it, or start without `--timeout` |
 | `gh` or `az` missing, or the run not started | says what the CLI said | sign in, or name the Azure DevOps pipeline with `--pipeline` |
 
 #### Example

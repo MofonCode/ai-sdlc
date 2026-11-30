@@ -290,7 +290,9 @@ public sealed class UpgradeTests
     {
         string template = FactoryPipeline.Text(Platform.AzureDevOps, "development").ReplaceLineEndings("\n");
         string added = template.Replace("lockBehavior: sequential", "variables:\n  secret: ours\n\nlockBehavior: sequential", StringComparison.Ordinal);
-        string moved = template.Replace("timeoutInMinutes: 360", "timeoutInMinutes: 3600", StringComparison.Ordinal);
+        string moved = template.Replace("timeoutInMinutes: ${{ parameters.timeout }}", "timeoutInMinutes: 3600", StringComparison.Ordinal);
+
+        Assert.AreNotEqual(template, moved, "The test needs the job's timeout as this release writes it.");
 
         VerifyChain.ChainCheck section = VerifyUpgrade.Shaped("azure-pipelines.factory.yml", template, template, added);
         VerifyChain.ChainCheck nested = VerifyUpgrade.Shaped("azure-pipelines.factory.yml", template, template, moved);

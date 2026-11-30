@@ -1831,7 +1831,8 @@ a plan approved on one machine still matches on another.
 
 **The factory runs only series** (D-205): one series from `development`, **started by a person and never on a
 schedule** (D-143), with the number of waves it may run as its one input, `waves`. Starting it is the confirmation,
-one run at a time holds a lock, and the job's timeout is the spend ceiling. It runs `sdlc series start`, then `sdlc
+one run at a time holds a lock, and the job's timeout is the spend ceiling: a parameter of the run, `timeout`, picked
+when it starts, 30 to 2880 minutes and 360 unless somebody says, never unbounded (D-241). It runs `sdlc series start`, then `sdlc
 series run` in the worktree that printed, which starts the series' process as `sdlc build` starts a build's —
 headless, its tools named, never with permission checks off (D-183, D-202). **What the series may do is the approval
 setting's** (D-137): under `approval: required` it builds only approved cycles, in wave order, which is the factory
@@ -1857,7 +1858,9 @@ abandoning it, or the whole series, is a person's decision (D-208). **It never r
 `status` name such a branch, and a person keeps it or deletes it.
 
 **The factory's agent is an image** built from one commit, carrying the binary and the plugin together,
-and run as a fresh container per job on a machine that exists for it (D-96). It is the first thing the
+and run as a fresh container per job on a machine that exists for it (D-96). It shares the host's network and the
+job's work folder, at the same path and emptied before each job, so a container a job starts on the host's engine
+sees what the job wrote and is reached where it published its ports (D-240). It is the first thing the
 factory bundle in `factory/` holds.
 
 **What is built and what is not.** The queue, the branches, the admission check, the sitrep, the unattended
@@ -2642,7 +2645,7 @@ mechanical rather than promised.
 | `to-plan` | a cycle this branch carries with an intent, a plan not yet clean, and no standing approval | nothing; a cycle that cannot go on stops alone, and the rest carry on | what `spec` and `plan` write, per cycle, and an approval draft for each planned one |
 | `wave` | a backlog item ready now, or a sandbox holding an approved wave; unattended, the wave's id and one item or one stopped cycle | nothing; with nothing ready it shows the backlog and stops | what `intent`, `spec` and `plan` write, per item; removes a parked file; through `sdlc wave run`, the wave's build, its record and its one pull request; unattended, a blocker through `sdlc wave defer` |
 | `series` | nothing, or a series that stopped | `sdlc series start` refuses a buffer below one; `sdlc series run` refuses off the series' branch | nothing itself: through `sdlc series run`, every wave and one pull request; the series' record |
-| `factory` | nothing | `sdlc factory run` refuses on a local solution and with no pipeline written | nothing: the pipeline runs on the platform |
+| `factory` | nothing | `sdlc factory run` refuses on a local solution, with no pipeline written, and with a time limit out of range or asked of a pipeline written before it could be picked | nothing: the pipeline runs on the platform |
 | `interrogate` | the artifact exists | it does not | a findings round |
 | `refine` | a round with open blockers | no blockers; cycle approved | that artifact only |
 | `steer` | an intent | a cut or a join, which is `intent --reslice`'s; approved without a reopen | intent, spec, plan — whichever exist |
@@ -2694,7 +2697,7 @@ they print verbatim.
 | `report --run` | on a run's branch, the one report the run ends on and its pull request leads with, never one per cycle: a section per wave of a series, a short entry per cycle the branch carries — its outcome and its own report's facts, and for a series every intent line marked `(inferred)` as confirmed by nobody — what stopped with the successors and parked cycles it held back, and every rule, decision and successor it names with its text. Keeps a copy under `.sdlc/reports/`; exits 1 when a cycle's deviations are unsound — D-207 |
 | `series start [--buffer <n>]\|status [<id>]\|run [<id>]` | a series: waves in order into one branch, `series/<id>`, ending in one pull request. `start` opens its worktree beside the repository from the integration branch and commits its record, `.sdlc/series/<id>/series.json`, with the cycle buffer it hands each wave and its frozen list, printing the worktree; `status` its waves, each item and where it stands, and the backlog judged against the branch; `run` starts each wave, merges and tests it, until one takes nothing, then the pull request — D-205, D-234, D-236 |
 | `wave run [--buffer <n>] [--no-pr]\|defer <cycle> --needs <slug> --what <line> --why <reason>\|status [<id>]` | a wave: independent cycles carried to `wave/<id>`. `run` takes its items -- blockers first, else everything ready -- plans, builds and merges each, sorts what does not pass, and records it in `.sdlc/waves/<id>/wave.json`, then its pull request unless `--no-pr`; `defer` writes a blocker a wave found as a successor that `blocks:` the cycle, and parks the cycle on it; `status` what it took and how each ended — D-234, D-235, D-236 |
-| `factory run [--buffer <n>] [--pipeline <name>]` | starts the factory on the recorded platform through its own CLI, signed in as the person — D-238 |
+| `factory run [--buffer <n>] [--timeout <minutes>] [--pipeline <name>]` | starts the factory on the recorded platform through its own CLI, signed in as the person, with the run's time limit when one is given, 30 to 2880 minutes — D-238, D-241 |
 | `round <id> <artifact> --from <file>` | appends the next round to the artifact's findings ledger: the readers' new findings and the session's dispositions merged in, with the round number, the time, and the hashes of what was judged, what it was judged against, each section, and on a verify the evidence, stamped by the binary and chained to the round before. Refuses while anything above it in the chain is unsettled, a known id restated with different words, a new blocker without a one-line gist (D-110), a new blocker citing a rule its reader was not handed (D-174), and a new finding quoting its rule in other words (D-177). `--changed` lists the sections moved since the last round instead — D-101, D-107 |
 | `round prompt <id> <artifact> --dir <directory>` | writes every reader's prompt for a round: the block every reader shares first, in one order, and each reader's own part last. `--reader` writes one — the rules reader, the diff reader on a verify, a perspective, the reconciler once the others have answered, or the adjudicator on a verify; `--list` names them — D-117, D-139 |
 | `round collect <id> <artifact> --dir <directory>` | reads every reader's answer, validates it, numbers new ids past the ledgers, applies the reconciler's restatements and pairs, and drafts the round file with each reader's usage; the session decides the dispositions of earlier findings (D-49), and `--answered`/`--withdrawn` copy the ones it settles in from the ledger word for word — D-117, D-121, D-162 |
@@ -2719,7 +2722,7 @@ they print verbatim.
 | `cycles --claims` | which open cycles name the same files, so whose pull requests will likely conflict and in what order to merge them — §10.1 |
 | `cycles --pr-ready` | every cycle, saying which may open a pull request |
 | `branch <id> <kind>` | the one git command that puts the working copy on the branch a kind of work happens on — `plan`, `build`, `build-unattended`, `forward` — from the right base (D-85). `plan --worktree` opens the cycle in a worktree of its own beside the repository instead (D-105). `sandbox` opens a worktree on `sandbox/<id>`, where every cycle the work turns into is planned beside it; `plan` without a worktree refuses uncommitted work, which the switch would carry (D-144). `build` also finds the plan on an admission branch carrying several cycles, and a plan only in a sandbox is refused until admitted, unless there is no integration branch to admit it to (D-162). `remediate` prints the path of a worktree on the cycle's build branch, opening it from the local or the remote branch when absent (D-185). `wave`, given a sandbox's first cycle, prints the command that opens `wave/<id>` from `sandbox/<id>` in a worktree beside the repository, where the wave is built |
-| `factory` | writes the factory's pipeline for the recorded platform: one series from the integration branch — `series start` with the number of waves a person asks for, then `series run` in the worktree it printed — started by a person and never on a schedule, one run at a time, inside a time limit, proving the gate refuses before it builds (D-84, D-143, D-205) |
+| `factory` | writes the factory's pipeline for the recorded platform: one series from the integration branch — `series start` with the number of waves a person asks for, then `series run` in the worktree it printed — started by a person and never on a schedule, one run at a time, inside the time limit picked when it starts, proving the gate refuses before it builds (D-84, D-143, D-205, D-241) |
 | `lead show <reference> [--onto <branch>]` | a lead — `azuredevops:`, `github:`, `suggestion:`, a ready `successor:` or a path — fetched and printed in one shape, its outside text fenced as untrusted, for `intent --from` (D-89). `--onto` judges a successor's readiness against the branch a run builds onto (D-206) |
 | `successors` | every slice waiting on another's code as a file, and where each stands — `waiting`, `ready`, `stuck`, `unresolved`, or `held` by a person — worked out from the record and never stored (D-125, D-220) |
 | `successor check` | refuses a successor that cannot be read, names nothing that exists, or loops through `succeeds:`; the admission check runs it (D-125) |
@@ -7070,6 +7073,9 @@ it, and teams name it differently. A person's file holds it because it decides w
 starting it is the confirmation D-24 asks for. What stands: the four things it automates, and its refusal to
 merge.
 
+**Superseded in part by D-241.** The job's timeout is a parameter a person sets when the run starts, 30 to 2880
+minutes and 360 unless they say. What stands: the timeout is the spend ceiling, and why.
+
 **Decision.** The factory is `batch-build --pr` run on a schedule against `development`. It finds the
 approved cycles with no verify, builds and verifies each, and opens a pull request per cycle. Review,
 conflicts, merging and promotion are a person's, with tools for each (§10.5). **The factory never
@@ -7606,6 +7612,9 @@ already has; the intent's sections are the story it produces — who, under `Pro
 
 **Governs:** §10.5
 
+**Amended by D-240.** The container shares the host's network and the job's work folder, which the unit empties
+before each job. What stands: one fresh container per job, so nothing a job leaves carries over.
+
 **Decision.** `factory/` holds a Dockerfile that builds an Azure Pipelines agent carrying `sdlc`, Claude
 Code and the `sdlc` plugin, with the binary packed and the plugin copied from the commit being built. It
 runs on a Linux host as a systemd service, one fresh container per job, registering into a pool of its
@@ -7860,6 +7869,68 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
+### D-241 — The factory's time limit is a parameter of the run, a ceiling a person picks inside a fixed range
+
+**Governs:** §10.5
+
+**Supersedes in part D-84.** The job's timeout is still the spend ceiling, and D-84's reasons for it stand; what
+moves is who sets it. It was 360 minutes in the file `sdlc factory` writes; it is now picked when the run starts.
+
+**Decision.** The factory's pipeline declares a `timeout` parameter beside `buffer` -- a template parameter on Azure
+DevOps, a `workflow_dispatch` input on GitHub -- whose default is 360 minutes, and the job's timeout reads it:
+`timeoutInMinutes: ${{ parameters.timeout }}`, `timeout-minutes: ${{ fromJSON(inputs.timeout || '360') }}`. It takes
+a whole number of minutes from 30 to 2880. The series step refuses any other value before the series starts, and
+`sdlc factory run --timeout <minutes>` refuses one before it starts anything, and passes it only when it is given,
+so an older pipeline still starts without it.
+
+**Why.** A real series of thirty-one items reached the six hours partway through a wave and stopped, with work it
+could have finished left undone; six hours was a number written once into a template, not a choice anybody made for
+that run. Starting a run is already the decision to spend (D-143), so how long it may spend belongs to the same
+decision, made by the same person at the same moment. **A ceiling, never unbounded**: before 0.62 a run looped
+through 143 empty waves (D-239), and the timeout is what stops the next loop nobody has thought of yet. On Azure
+DevOps a 0 means no limit on a self-hosted agent, so 0 is refused, not passed through. **Thirty minutes** is the
+least in which a run installs, proves its agent signs in and its hooks refuse, and starts a cycle; less only spends
+that preparation and stops. **Two days** covers a run started on a Friday evening and read on Sunday, and no
+longer: beyond it a ceiling stops bounding anything a person would notice before the bill.
+
+**Rejected.** *Unlimited, or a 0 that means unlimited*: above. *A larger fixed number*: one number cannot be right
+for both a two-item run and a thirty-item one, and raising it for the long run raises the cost of the next runaway
+for every run. *A budget in money or tokens*: the platforms bound a job by time, and the binary has no view of what
+a subscription has spent. *The limit in `solution.md` or a pipeline variable*: a setting a person writes once
+answers for runs nobody has started yet, where a parameter is answered each time a run starts. *Validating only in
+the binary*: a run started from the platform's own form never passes through it, so the pipeline holds the range
+too.
+
+### D-240 — The factory's agent shares the job's work folder, at the same path, and the host's network
+
+**Governs:** §10.5
+
+**Decision.** The unit that runs the factory's agent mounts the host's `/azp/_work` into the container at the same
+path, the folder `start.sh` registers the agent with, and runs the container on the host's network. Before each
+container starts, the unit empties the folder and hands it to the image's `agent` user by number; the Dockerfile
+fixes that user's uid and gid at 1655, the number it already had, and a test holds the unit to it.
+
+**Why.** A container a job starts runs on the host's engine, through the mounted socket, and sees the host rather
+than the agent's container. A real factory run on a self-hosted VM showed both halves of that. A solution's Linux
+evidence script mounted its checkout's git folder and a scratch folder into the container it started; the paths
+existed only inside the agent's container, so the host's engine made empty root-owned folders and mounted those,
+the evidence container cloned nothing, and of thirteen cycles built none reached a verdict. And a test that pinged
+the Redis its Aspire run started failed every run, because the port was published on the host's `localhost`,
+which the agent's own does not reach. With the folder shared at the same path, every path a job names means the
+same on both sides, and with the host's network, every port a job's container publishes is where the job looks.
+Both were proved on that VM before they were written here. Emptying the folder keeps D-96's *nothing carries over*
+true now that the folder outlives the container.
+
+**Rejected.** *Docker in Docker*: a second engine inside each job, privileged, which starts cold every job and
+gives a solution's tests an engine unlike the one their pipeline uses elsewhere. *Translating paths in each
+solution's script*: every solution would have to know it runs inside an agent's container, and each script that
+forgot would fail silently, as the one that showed this did. *A bridge network and `host.docker.internal`*: a test
+would have to be told a host name its own run never chose, and every solution's connection strings would differ
+on the factory alone. *A volume Docker manages*: it is mounted at a path Docker picks, so a job's path still
+means nothing to the host. *The uid read from the image when the unit starts*: one more command at every start,
+for a number the Dockerfile can state once. *Leaving the folder to the agent to clean*: the agent cleans what it
+knows, and a job's containers write as root into folders it does not.
+
 ### D-239 — A run says what it is doing as it goes, every warning and error reaches the person, and a host that is out is waited out rather than blamed
 
 **Governs:** §10.6
@@ -7902,6 +7973,9 @@ to work stops it.
 ### D-238 — The factory is started with one command, worked out from what the solution records
 
 **Governs:** §10.5
+
+**Amended by D-241.** `sdlc factory run` also takes `--timeout <minutes>`, the run's time limit, passed as the
+pipeline's `timeout` beside `buffer` when it is given.
 
 **Decision.** `sdlc factory run [--buffer <n>] [--pipeline <name>]` starts the factory on the recorded platform through
 that platform's own CLI, signed in as the person: `gh workflow run sdlc-factory.yml --ref <integration branch> -f

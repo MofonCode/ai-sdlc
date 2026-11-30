@@ -84,8 +84,11 @@ branch pins another it installs that one from nuget.org. The image's copy only s
 move what the image itself carries — Claude Code, browsers, packages — as [`../../factory/README.md`](../../factory/README.md)
 says, and `sdlc guidance show agent-image` is how the framework would keep it current.
 
-**One run at a time, six hours at most.** Remediation has no pass limit (D-66), so the job's timeout is the
-spend ceiling.
+**One run at a time, inside the time limit you pick.** Remediation has no pass limit (D-66), so the job's timeout is
+the spend ceiling. It is a parameter of the run, `timeout`, beside `buffer`: 360 minutes unless you say, from 30 to
+2880 (D-241). A long series wants more than six hours — `sdlc factory run --timeout 720` gives it twelve — and a
+run that loops on nothing is still stopped. A hosted agent ends a job at six hours whatever the limit says; a
+self-hosted one honours it.
 
 The agent signs in with **either** an API key (`ANTHROPIC_API_KEY`) or a subscription token from
 `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`); the API key wins when both are set. What you set up for

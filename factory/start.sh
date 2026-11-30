@@ -27,6 +27,8 @@ unregister() {
 trap 'unregister; exit 130' INT
 trap 'unregister; exit 143' TERM
 
+# The work folder is the host's own, mounted at the same path by the unit, so a path a job hands to 'docker run -v'
+# names the same folder on the host's engine. Change it in both or in neither.
 ./config.sh --unattended \
   --url "$AZP_URL" \
   --auth PAT --token "$token" \

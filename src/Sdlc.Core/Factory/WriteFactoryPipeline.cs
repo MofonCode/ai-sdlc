@@ -161,7 +161,7 @@ public static class WriteFactoryPipeline
         return string.Create(
             CultureInfo.InvariantCulture,
             $"""
-            {moved}{(written.Rewritten ? "Rewrote" : "Wrote")} {written.Path}: the factory, run when a person starts it, one run at a time, six hours at most.
+            {moved}{(written.Rewritten ? "Rewrote" : "Wrote")} {written.Path}: the factory, run when a person starts it, one run at a time, inside the time limit they pick, six hours unless they say.
             {setup}
             {lost}It has never run. Commit it, run it once by hand against one throwaway approved cycle, and watch it.
             docs/guides/setting-up-the-factory.md walks every step.
