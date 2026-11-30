@@ -24,7 +24,8 @@ the native build and runner:
   committed code tests what is being merged.
 - `SDLC_SUITE_RESULTS` names an absolute, empty directory; the command writes its TRX files there. Which tests failed
   is read from them, never from the exit code, and **no TRX file is a suite that did not run**: the merge is undone and
-  the refusal quotes the last lines the command printed. It must leave the worktree as it found it.
+  the refusal quotes the last lines the command printed. It must leave the worktree as it found it, and stop what it
+  started outside its own process: a stopped run ends the command's process tree, never a container it started.
 - A refusal for a build that failed now quotes its last lines too.
 - `sdlc settings` shows the key; `sdlc draft solution` carries it.
 

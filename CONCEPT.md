@@ -7892,7 +7892,9 @@ exist on the machine running the run, as a `build_tools` command must. The contr
    is undone as any other is; nothing about how a merge is made or undone changed.
 3. **`SDLC_SUITE_RESULTS` names an absolute, empty directory**, and the command writes its TRX files into it. Any
    other file there is ignored. The command must leave the working copy as it found it: a file it leaves that git
-   sees stops the next merge.
+   sees stops the next merge. **What it starts outside its own process is its own to stop**: a stopped run ends the
+   command's process tree, and a container it started with `docker run` is not in that tree, so the command removes
+   what it started itself, on success, failure and interruption alike.
 4. **Its exit code is not the verdict.** Which tests failed is read from the TRX files, as it is for the native
    runner. **No TRX file means the suite did not run**, never that nothing failed: the merge is undone, and the refusal
    quotes the last lines the command printed.
