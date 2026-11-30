@@ -178,7 +178,8 @@ public static class WriteSolutionDraft
                         document.Telemetry,
                         request.Approval ?? document.Approval,
                         request.CoverageFloor ?? document.CoverageFloor,
-                        document.BuildTools),
+                        document.BuildTools,
+                        document.SuiteCommand),
 
                     "---",
                     string.Empty,

@@ -1477,7 +1477,7 @@ and an update's report name it, while writing nothing. That is how a release rea
 
 ### 8.3 `solution.md`
 
-Eight keys. There was another, `profile`, until the declared stack listed its own rules (D-76); a
+Nine keys. There was another, `profile`, until the declared stack listed its own rules (D-76); a
 solution adopted before that may still carry the line, and nothing reads it (D-81). `sdlc settings` shows
 every key's value, whether it was declared or defaulted, and how to change it (D-138).
 
@@ -1491,6 +1491,7 @@ every key's value, whether it was declared or defaulted, and how to change it (D
 | `approval` | the gate, which under `none` asks for no ledger and keeps every other check; `verify-chain`, the status panel and the sitrep, which say no person approved. `required` or `none`; absent, and a document that cannot be read, read as `required` (D-137) |
 | `coverage_floor` | `verify-chain` and `evidence`: at or above it the whole codebase need not hold its coverage baseline, and the baseline follows the rate; under it the codebase may not fall. A whole percentage; absent reads as 80%, and a document that cannot be read as no floor at all (D-157) |
 | `build_tools` | `sdlc build`, which allows the build's own process each command it names, as that command and nothing wider, beyond the ones every build is given. Commands, comma-separated, each a bare name or one command line that starts with one, which allows that line and nothing else (D-224); optional and written only when set, and a document that cannot be read starts no build (D-202) |
+| `suite_command` | `MergeIntoRun`, which checks every merge into a wave's or a series' branch by running the command it names in place of `dotnet build` and `dotnet test` (§10.6). One command line, held to the shape a `build_tools` entry is, started without a shell from the root of the working copy, with `SDLC_SUITE_RESULTS` naming the directory it writes its TRX files into and `SDLC_SUITE_COMMIT` the merge commit it checks. Optional and written only when set; absent, the merge is checked by the native build and runner, and a document that cannot be read checks it by neither (D-242) |
 
 **`origin` and `standard` are two keys because they answer two questions and only one of them may
 move.** Where the code came from is a historical fact. Which conventions its new work follows is a
@@ -1888,7 +1889,9 @@ its own folder, rounds, verification and commits. A run is a grouping, never a m
 cycle in it harvestable. **A cycle's evidence is measured from the commit its branch was taken from**, so it is
 neither credited nor blamed for another cycle's change (D-206). **The binary does every merge, one at a time**, under a
 lock every process on the machine shares, and **runs the whole suite on the merged result**: a merge that conflicts, or
-that the suite fails, is undone. The merge commit and that run are the run's **merge evidence**, kept in its folder, and
+that the suite fails, is undone. The suite is `dotnet build` then `dotnet test`, on the machine running the run, unless
+the solution names its own in `suite_command`; then that command runs it, wherever the command says, on the committed
+merge (D-242). The merge commit and that run are the run's **merge evidence**, kept in its folder, and
 the pull-request check reads it -- every test any built cycle's plan named must pass there. **Every change a run's pull
 request makes outside `.sdlc/` belongs to a verified cycle**: it is in some built cycle's recorded change, and nothing
 changed after the last merge but what a merge of the integration branch brought.
@@ -2800,8 +2803,8 @@ placed in this checkout and not yet committed is not cited by a cycle planned wh
 
 ```
 .sdlc/
-  solution.md               eight keys -- origin, standard, platform, integration_branch,
-                            telemetry, approval, coverage_floor, build_tools -- and a paragraph. Drafted by
+  solution.md               nine keys -- origin, standard, platform, integration_branch,
+                            telemetry, approval, coverage_floor, build_tools, suite_command -- and a paragraph. Drafted by
                             init, placed by a person
   .gitignore                the drafts beside the files a person places
   techstack.md              what this solution is built from
@@ -7869,6 +7872,58 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
+### D-242 — A solution may name the command that runs its whole suite, and a merge into a run is checked by it
+
+**Governs:** §8.3, §10.6
+
+**Amends D-234**, whose merge check ran `dotnet build` then `dotnet test --report-trx` on the machine running the
+run, so that a merge was held to what its pull request will be. A solution's own command may now be what holds it.
+
+**Decision.** `solution.md` takes an optional key, `suite_command`: one command line, a bare command name and then
+words, held to the shape a `build_tools` entry is (D-224). When it is set, every merge into a wave's or a series'
+branch, and the integration branch taken in before a run's pull request, is checked by that command in place of the
+native build and runner. The binary starts it **without a shell**, so `pwsh eng/suite.ps1` runs the same on every
+operating system, through the same long-running process and cancellation as the native runner, and the command must
+exist on the machine running the run, as a `build_tools` command must. The contract:
+
+1. **It runs from the root of the working copy being checked**, the run's worktree with the merge in it.
+2. **The merge is committed before it runs**, on a working copy nobody had changed, and `SDLC_SUITE_COMMIT` names
+   that commit, so a command that clones committed code tests exactly what is being merged. A merge it does not pass
+   is undone as any other is; nothing about how a merge is made or undone changed.
+3. **`SDLC_SUITE_RESULTS` names an absolute, empty directory**, and the command writes its TRX files into it. Any
+   other file there is ignored. The command must leave the working copy as it found it: a file it leaves that git
+   sees stops the next merge. **What it starts outside its own process is its own to stop**: a stopped run ends the
+   command's process tree, and a container it started with `docker run` is not in that tree, so the command removes
+   what it started itself, on success, failure and interruption alike.
+4. **Its exit code is not the verdict.** Which tests failed is read from the TRX files, as it is for the native
+   runner. **No TRX file means the suite did not run**, never that nothing failed: the merge is undone, and the refusal
+   quotes the last lines the command printed.
+
+Absent, a merge is checked as it was. A `solution.md` the merge result cannot read checks it by neither runner: the
+merge is undone, and the refusal quotes why the document could not be read. The merge evidence names the command and
+the machine that started it in place of that machine alone.
+
+**Why.** A governed solution whose every decision comes from a Linux run -- its evidence recorded by a script that
+runs the suite in a container of its pipeline's image -- could not run a series on a Windows machine. Tests that
+pass on Linux failed there, on a shell the operating system did not have and secrets the machine did not hold, so
+every merge was undone: a cycle with 487 tests passing on Linux and a passing verification was taken out of its wave.
+Verification already read recorded evidence and did not care which machine recorded it; only the merge check
+depended on the host. Letting the solution name the command keeps the framework out of containers and out of
+knowing which platform decides: the command decides where and how the suite runs, and the binary reads what it
+wrote. **The commit, not the tree**, because the command is free to run somewhere the worktree is not, and a clone
+is the one way in that does not depend on a path meaning the same on both sides. **An unreadable document checks
+nothing** rather than falling back, because a solution that named its command did so because the native run decides
+nothing for it, and one mistyped line would quietly hold it to that run again.
+
+**Rejected.** *The binary running the suite in a container itself*: it would choose an image, a mount and an engine
+for every solution, and a solution whose tests decide on the host would gain a container it never asked for.
+*Reading the command's exit code as the verdict*: a command that failed after the tests ran, or exited 0 without
+running them, would read as the opposite of what happened; the TRX files are what both runners agree on. *A
+command run through a shell*: a different shell on each operating system, and a line one shell reads as one
+command and another as two. *Skipping the merge check where no command is named and the host is the wrong one*: a
+merge nobody tested is what D-234 exists to stop. *Running the command on the uncommitted merge*: a command that
+clones would test the run's previous commit and pass a merge it never saw.
+
 ### D-241 — The factory's time limit is a parameter of the run, a ceiling a person picks inside a fixed range
 
 **Governs:** §10.5
@@ -8091,7 +8146,7 @@ latest and hands it its list as the pool, waits for it to close, merges it into 
 copies what it carried into its own record, and starts the next until a wave takes nothing; then one pull request. It
 never picks, orders or reads a cycle. **The binary drives both** -- `sdlc wave run`, `sdlc series run` -- and **does every
 merge**, one at a time on its own thread under a lock every process on the machine shares, running the whole suite --
-`dotnet build`, then `dotnet test --report-trx` -- on the merged commit. A conflict is abandoned and named; a red suite
+`dotnet build`, then `dotnet test --report-trx`, or the solution's own `suite_command` (D-242) -- on the merged commit. A conflict is abandoned and named; a red suite
 undoes the merge; records alone are merged without a suite. A green merge keeps its **merge evidence** -- the commit and
 that run -- in the run's folder, and **the run's pull-request check reads it** whenever it holds every built cycle's
 recorded head, and the last cycle's run otherwise. When a series' branch did not move while a wave ran, merging the

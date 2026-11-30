@@ -97,6 +97,76 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_solution_that_names_its_suite_command_is_checked_by_it_on_the_committed_merge()
+    {
+        // D-242: a real process, started without a shell from the working copy, finding where to write in its environment.
+        using var scratch = Scratch.Create("series/" + Run);
+        string record = scratch.Beside("record");
+        scratch.Suite(
+            "suite",
+            $"!cp '{scratch.Fixture("green.trx", Trx(null))}' \"$SDLC_SUITE_RESULTS/\" && git status --porcelain > '{record}.status' && echo \"$SDLC_SUITE_COMMIT\" > '{record}.commit'");
+        scratch.Cycle(First, "src/First.cs");
+
+        MergeIntoRun.Response merged = await Merge(scratch, null, First);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, merged.Outcome, merged.Detail);
+        Assert.AreEqual(merged.Head, (await File.ReadAllTextAsync(record + ".commit")).Trim(), "The command is told the merge commit it checks.");
+        Assert.AreEqual(string.Empty, (await File.ReadAllTextAsync(record + ".status")).Trim(), "The merge is committed before the command runs, so a clone of the commit is what is merged.");
+
+        MergeRun? evidence = (await MergeEvidence.Read(scratch.Root, RunKind.Series, Run, CancellationToken.None)).Value;
+        Assert.IsNotNull(evidence);
+        Assert.AreEqual(2, evidence.Summary.Passed, "Its results are read from the directory the variable named.");
+        StringAssert.Contains(evidence.Summary.Platform, "suite_command 'git suite'", "The evidence says the solution's command ran the suite, not this machine.");
+    }
+
+    [TestMethod]
+    public async Task A_suite_command_that_writes_no_results_did_not_run_and_the_refusal_quotes_what_it_said()
+    {
+        using var scratch = Scratch.Create("series/" + Run);
+        scratch.Suite("suite", "!echo the container could not start; exit 0");
+        scratch.Cycle(First, "src/First.cs");
+        string before = scratch.Head();
+
+        MergeIntoRun.Response merged = await Merge(scratch, null, First);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Red, merged.Outcome, "An exit code of 0 with nothing written is never a clean run.");
+        StringAssert.Contains(merged.Detail, "wrote no results file");
+        StringAssert.Contains(merged.Detail, "the container could not start");
+        Assert.AreEqual(before, scratch.Head(), "The merge is undone as a build that failed is.");
+    }
+
+    [TestMethod]
+    public async Task A_test_the_suite_command_reports_failing_undoes_the_merge_whatever_its_exit_code()
+    {
+        using var scratch = Scratch.Create("series/" + Run);
+        scratch.Suite("suite", $"!cp '{scratch.Fixture("red.trx", Trx("Thing.Tests.Totals_add_up"))}' \"$SDLC_SUITE_RESULTS/\"");
+        scratch.Cycle(First, "src/First.cs");
+        string before = scratch.Head();
+
+        MergeIntoRun.Response merged = await Merge(scratch, null, First);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Red, merged.Outcome, merged.Detail);
+        CollectionAssert.Contains(merged.Files.ToList(), "Thing.Tests.Totals_add_up");
+        Assert.AreEqual(before, scratch.Head());
+    }
+
+    [TestMethod]
+    public async Task A_solution_document_the_merge_cannot_read_runs_no_suite_rather_than_the_native_one()
+    {
+        using var scratch = Scratch.Create("series/" + Run);
+        scratch.Commit(".sdlc/solution.md", "---\norigin: scaffolded\nsuite_command: docker *\n---\n\n# a solution\n");
+        scratch.Cycle(First, "src/First.cs");
+        string before = scratch.Head();
+
+        MergeIntoRun.Response merged = await Merge(scratch, null, First);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Red, merged.Outcome);
+        StringAssert.Contains(merged.Detail, "could not be read, so no suite ran");
+        StringAssert.Contains(merged.Detail, "suite_command is 'docker *'");
+        Assert.AreEqual(before, scratch.Head());
+    }
+
+    [TestMethod]
     public async Task A_wave_builds_its_cycles_side_by_side_merges_each_that_passes_and_takes_out_one_that_does_not()
     {
         using var scratch = Scratch.Create("wave/" + Run);
@@ -377,9 +447,10 @@ public sealed class RunMergeTests
         CollectionAssert.DoesNotContain(waves.Pools[1].ToList(), "successor:stuck", "An item stops once in a series: it waits for a person.");
     }
 
-    private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite suite, string cycle)
+    private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite? suite, string cycle)
     {
-        using var gate = Gate.For(scratch.Root, services => services.AddSingleton<ISuiteRunner>(suite));
+        // No stand-in is the runner every solution is given: its own suite_command, or the native build and runner.
+        using var gate = Gate.For(scratch.Root, suite is null ? null : services => services.AddSingleton<ISuiteRunner>(suite));
 
         Result<MergeIntoRun.Response> merged = await gate.Send<MergeIntoRun.Command, MergeIntoRun.Response>(
             new MergeIntoRun.Command(RunKind.Series, Run, "cycle/" + cycle + "/build-unattended", "cycle " + cycle));
@@ -404,6 +475,17 @@ public sealed class RunMergeTests
 
     private static string Verify(string outcome) => "---\ncycle: x\noutcome: " + outcome + "\n---\n\n## Criteria\n\n1. Met.\n";
 
+    /// <summary>A results file reporting two tests, passing unless named as failing.</summary>
+    private static string Trx(string? failing) => $"""
+        <?xml version="1.0" encoding="utf-8"?>
+        <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+          <Results>
+            <UnitTestResult testName="Thing.Tests.Rolls_within_range" outcome="Passed" />
+            <UnitTestResult testName="Thing.Tests.Totals_add_up" outcome="{(failing == "Thing.Tests.Totals_add_up" ? "Failed" : "Passed")}" />
+          </Results>
+        </TestRun>
+        """;
+
     /// <summary>A suite that reports two tests, passing unless named as failing, in a results file of its own.</summary>
     private sealed class Suite(string? failing = null) : ISuiteRunner
     {
@@ -416,15 +498,7 @@ public sealed class RunMergeTests
             Interlocked.Increment(ref runs);
             Directory.CreateDirectory(resultsDirectory);
             string file = Path.Combine(resultsDirectory, "run.trx");
-            await File.WriteAllTextAsync(file, $"""
-                <?xml version="1.0" encoding="utf-8"?>
-                <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
-                  <Results>
-                    <UnitTestResult testName="Thing.Tests.Rolls_within_range" outcome="Passed" />
-                    <UnitTestResult testName="Thing.Tests.Totals_add_up" outcome="{(failing == "Thing.Tests.Totals_add_up" ? "Failed" : "Passed")}" />
-                  </Results>
-                </TestRun>
-                """, cancellationToken);
+            await File.WriteAllTextAsync(file, Trx(failing), cancellationToken);
 
             return new SuiteRun(true, [file], string.Empty);
         }
@@ -736,6 +810,29 @@ public sealed class RunMergeTests
         }
 
         public string Head() => Git("rev-parse HEAD").Trim();
+
+        /// <summary>A path in the scratch folder beside the repository, in the forward slashes a shell alias reads.</summary>
+        public string Beside(string name) => Path.Combine(folder, name).Replace('\\', '/');
+
+        /// <summary>A file beside the repository holding the given text, for a command to copy.</summary>
+        public string Fixture(string name, string content)
+        {
+            string path = Beside(name);
+            File.WriteAllText(path, content);
+            return path;
+        }
+
+        /// <summary>
+        /// Names <c>git &lt;alias&gt;</c> as the solution's suite command, committed, with the alias a shell command in the
+        /// repository's own configuration: a real process every machine the suite runs on can start without a shell.
+        /// </summary>
+        public void Suite(string alias, string command)
+        {
+            using Process process = Process.Start(new ProcessStartInfo("git") { WorkingDirectory = Root, UseShellExecute = false, ArgumentList = { "config", "alias." + alias, command } })!;
+            process.WaitForExit();
+            Assert.AreEqual(0, process.ExitCode, "git config alias." + alias);
+            Commit(".sdlc/solution.md", "---\norigin: scaffolded\nsuite_command: git " + alias + "\n---\n\n# a solution\n");
+        }
 
         public string Git(string arguments) => Run(Root, arguments);
 

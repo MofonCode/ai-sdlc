@@ -339,7 +339,9 @@ Abandoning is terminal and recorded with a reason, and the rename is yours, like
 **A cycle that stays blocked or escalated in a run of several is taken out of it** (D-235). It was built on a branch
 of its own, so it is simply never merged: its branch is pushed with its code, verdict and findings, and the run carries
 on and opens its pull request without it. The same happens to a cycle that passed but whose merge conflicted, or whose
-merge the suite failed on — two cycles can each pass alone and break each other. Every successor that succeeds it and
+merge the suite failed on — two cycles can each pass alone and break each other — or on which the suite did not run:
+the build failed, the solution's `suite_command` wrote no results, or `solution.md` could not be read. The reason quotes
+the last lines the build or the command printed. Every successor that succeeds it and
 every parked cycle that waits on it stays waiting. The run's report — `sdlc report --run` — `sdlc wave status` and
 `sdlc series status` name each cycle taken out, why, and its branch. Nothing is abandoned: start a wave or a series from it once you have
 looked, or abandon it yourself.
