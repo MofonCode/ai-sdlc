@@ -49,6 +49,25 @@ cycle was not released either, so no later wave took it. Now a planned item is b
 wave closes first. Nothing to write by hand. A series stopped on this has its planned cycles in the record; abandon it and
 start another.
 
+**From 0.62.3 the factory's agent shares the job's work folder and the host's network** (D-240). A container a job
+starts runs on the host's engine, which never saw the agent's work folder: a real run's Linux evidence script mounted
+its checkout into a container that found an empty folder the engine had made, and none of thirteen cycles it built
+reached a verdict; a test pinging the Redis its run started failed every time, because the port was on the host's
+`localhost`. `factory/sdlc-factory-agent.service` now mounts `/azp/_work` at the same path, empties it before each job,
+and runs the agent on the host's network, which is meant for a host that exists for the agent. The image fixes its
+`agent` user at uid and gid 1655, the number it already had, since the unit hands the folder to it by number.
+
+**What moving to it asks**, on a host that runs the factory's agent image: copy the unit again and reload, carrying
+over the image name if it runs a solution's own, then rebuild the images and restart, as the factory's index says
+under Upgrading:
+
+```sh
+sudo cp factory/sdlc-factory-agent.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl restart sdlc-factory-agent
+```
+
+Nothing in a solution changes.
+
 ## 0.61
 
 **A run loses at most the step it was on** (D-233). Six changes, each from a way a real series lost more:

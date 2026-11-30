@@ -1,5 +1,16 @@
 # The factory agent as a systemd service: one fresh container per job, started on boot.
 # factory/README.md says where this file goes and what the environment file holds.
+#
+# A container a job starts runs on the host's engine, through the mounted socket, so it sees the host and not this
+# container. Two flags make the two agree:
+#   --volume /azp/_work:/azp/_work  the job's work folder, at the same path on the host. A job's 'docker run -v <path>'
+#                                   is resolved on the host, which without it has no such folder: Docker makes an
+#                                   empty one and mounts that, and the job's container sees nothing it wrote.
+#   --network host                  the host's network. A container a job starts publishes its ports on the host's
+#                                   localhost, which this container's own localhost does not reach. The agent
+#                                   shares every port the host has, so run it on a host that exists for it.
+# The folder is emptied and handed to the image's agent user (uid 1655, fixed in factory/Dockerfile) before each
+# container starts, so no job sees what the last one left there.
 [Unit]
 Description=ai-sdlc factory agent, one fresh container per job
 Requires=docker.service
@@ -10,7 +21,8 @@ Wants=network-online.target
 Restart=always
 RestartSec=10
 ExecStartPre=-/usr/bin/docker rm --force sdlc-factory-agent
-ExecStart=/bin/sh -c 'exec /usr/bin/docker run --rm --name sdlc-factory-agent --env-file /etc/sdlc-factory-agent.env --group-add "$(stat -c %%g /var/run/docker.sock)" --volume /var/run/docker.sock:/var/run/docker.sock ai-sdlc-factory-agent'
+ExecStartPre=/bin/sh -c 'mkdir -p /azp/_work && find /azp/_work -mindepth 1 -delete && chown 1655:1655 /azp/_work'
+ExecStart=/bin/sh -c 'exec /usr/bin/docker run --rm --name sdlc-factory-agent --env-file /etc/sdlc-factory-agent.env --group-add "$(stat -c %%g /var/run/docker.sock)" --volume /var/run/docker.sock:/var/run/docker.sock --volume /azp/_work:/azp/_work --network host ai-sdlc-factory-agent'
 ExecStop=/usr/bin/docker stop --time 30 sdlc-factory-agent
 
 [Install]

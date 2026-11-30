@@ -56,7 +56,11 @@ RUN install -m 0755 -d /etc/apt/keyrings \
  && apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin docker-compose-plugin \
  && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --create-home --shell /bin/bash agent
+# A fixed uid and gid, because the host's unit hands the job's work folder to this user by number before the
+# container starts (sdlc-factory-agent.service). 1655 is what useradd picked here before it was pinned, the next after
+# the SDK image's own app user, so a host set up before then keeps working.
+RUN groupadd --gid 1655 agent \
+ && useradd --uid 1655 --gid agent --create-home --shell /bin/bash agent
 
 WORKDIR /azp
 RUN curl -fsSL "https://download.agent.dev.azure.com/agent/${AZP_AGENT_VERSION}/vsts-agent-linux-x64-${AZP_AGENT_VERSION}.tar.gz" | tar -xz \

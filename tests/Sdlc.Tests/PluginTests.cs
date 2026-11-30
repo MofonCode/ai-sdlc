@@ -1801,6 +1801,31 @@ public sealed class PluginTests
     }
 
     [TestMethod]
+    public void The_factory_unit_shares_the_work_folder_and_the_network_and_hands_the_folder_to_the_images_user()
+    {
+        // D-240: a container a job starts runs on the host's engine. Without the folder at the same path a job's
+        // 'docker run -v' mounts an empty one, and without the host's network a port it published is out of reach.
+        // The unit hands the folder to a uid the Dockerfile fixes: two places one number lives, held together.
+        string unit = File.ReadAllText(Path.Combine(Root, "factory", "sdlc-factory-agent.service"));
+        string dockerfile = File.ReadAllText(Path.Combine(Root, "factory", "Dockerfile"));
+        string start = File.ReadAllText(Path.Combine(Root, "factory", "start.sh"));
+
+        StringAssert.Contains(unit, "--volume /azp/_work:/azp/_work", "A job's paths mean nothing to the host's engine without the folder at the same path.");
+        StringAssert.Contains(unit, "--network host", "A port a job's container publishes on the host's localhost is out of the agent's reach without it.");
+        StringAssert.Contains(unit, "find /azp/_work -mindepth 1 -delete", "The folder outlives the container, so it is emptied before each job.");
+        StringAssert.Contains(start, "--work /azp/_work", "The agent's work folder is the one the unit shares.");
+
+        Match user = Regex.Match(dockerfile, @"useradd --uid (?<uid>\d+) --gid agent");
+        Match group = Regex.Match(dockerfile, @"groupadd --gid (?<gid>\d+) agent");
+        Match chown = Regex.Match(unit, @"chown (?<uid>\d+):(?<gid>\d+) /azp/_work");
+
+        Assert.IsTrue(user.Success && group.Success, "factory/Dockerfile no longer fixes the agent user's uid and gid, which the unit hands the work folder to.");
+        Assert.IsTrue(chown.Success, "The unit no longer hands the work folder to the agent user by number.");
+        Assert.AreEqual(user.Groups["uid"].Value, chown.Groups["uid"].Value, "The unit hands the work folder to a uid the image's agent user does not have.");
+        Assert.AreEqual(group.Groups["gid"].Value, chown.Groups["gid"].Value, "The unit hands the work folder to a gid the image's agent user does not have.");
+    }
+
+    [TestMethod]
     public void The_pipeline_builds_the_factory_image()
     {
         // The same reason as the scaffold steps: the suite reads the Dockerfile as text, so the only

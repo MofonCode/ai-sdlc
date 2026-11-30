@@ -46,7 +46,8 @@ the solution pins (D-131), so the plugin the image installs serves only a sessio
 | git, jq, curl, unzip | what the pipeline's scripts call |
 | the Azure Pipelines agent | at the `AZP_AGENT_VERSION` argument, with its dependencies |
 
-It runs as a user named `agent`, not root. **Nothing in it names the release version**: ask the image what
+It runs as a user named `agent`, uid and gid 1655, not root: the number is fixed because the unit below hands the
+job's work folder to it before the container starts. **Nothing in it names the release version**: ask the image what
 it carries with `docker run --rm --entrypoint sdlc ai-sdlc-factory-agent version`.
 
 **The pack stage normalises line endings.** A raw string literal carries its source file's endings into
@@ -106,6 +107,23 @@ sudo systemctl enable --now sdlc-factory-agent
 The environment file is one `NAME=value` per line, readable by root only. The unit mounts the host's
 Docker socket and adds the socket's group to the container, so the `agent` user can use it.
 
+**A container a job starts sees the host, not the agent's container**, because it runs on the host's engine. Two
+flags in the unit make the two agree:
+
+| Flag | Without it |
+|---|---|
+| `--volume /azp/_work:/azp/_work` | a job's `docker run -v <path>` is resolved on the host, which has no such folder: Docker makes an empty one owned by root and mounts that, so the container sees nothing the job wrote. A solution's Linux evidence script that mounts its checkout ran on nothing, and no cycle reached a verdict |
+| `--network host` | a container a job starts publishes its ports on the host's `localhost`, which the agent's own `localhost` does not reach: a test that pings the Redis its run started fails every time |
+
+**The work folder is `/azp/_work` on both sides**, the path `start.sh` registers the agent with, so a path inside the
+job names the same folder on the host. The image carries the Azure Pipelines agent alone, so there is no other
+runner's folder to share. Before each container starts, the unit empties the folder and hands it to uid 1655, so
+one fresh container per job still means a fresh work folder per job (D-240).
+
+**What the host network costs.** The agent's container shares every port and interface the host has, and its
+hostname is the host's, which is the agent's name in the pool unless `AZP_AGENT_NAME` sets one. That is meant for a
+host that exists for the agent, which the socket already asks for.
+
 **What the socket costs.** Whoever can use a Docker socket controls that engine, so a job on this agent can
 do anything the host's Docker can. Run it on a machine that exists for this, such as a build VM, and **not
 on a person's own computer**, and never under a person's own account (D-96).
@@ -125,5 +143,13 @@ sudo systemctl restart sdlc-factory-agent
 docker run --rm --entrypoint sh <the image the unit runs> -c 'sdlc version'
 ```
 
-The last line is the check: it must name the release the pipelines pin. An agent left on an older one
+**A release that changes the unit asks for it to be copied again**, before the restart, since the host runs the
+copy in `/etc/systemd/system/` and not this file; a unit pointed at a solution's own image is pointed at it again.
+The changelog says when a release changes it:
+
+```sh
+sudo cp factory/sdlc-factory-agent.service /etc/systemd/system/ && sudo systemctl daemon-reload
+```
+
+The last line of the block above is the check: it must name the release the pipelines pin. An agent left on an older one
 fails the pipeline's install step, which reaches for a feed `sdlc` is not on.

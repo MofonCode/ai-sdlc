@@ -1857,7 +1857,9 @@ abandoning it, or the whole series, is a person's decision (D-208). **It never r
 `status` name such a branch, and a person keeps it or deletes it.
 
 **The factory's agent is an image** built from one commit, carrying the binary and the plugin together,
-and run as a fresh container per job on a machine that exists for it (D-96). It is the first thing the
+and run as a fresh container per job on a machine that exists for it (D-96). It shares the host's network and the
+job's work folder, at the same path and emptied before each job, so a container a job starts on the host's engine
+sees what the job wrote and is reached where it published its ports (D-240). It is the first thing the
 factory bundle in `factory/` holds.
 
 **What is built and what is not.** The queue, the branches, the admission check, the sitrep, the unattended
@@ -7606,6 +7608,9 @@ already has; the intent's sections are the story it produces — who, under `Pro
 
 **Governs:** §10.5
 
+**Amended by D-240.** The container shares the host's network and the job's work folder, which the unit empties
+before each job. What stands: one fresh container per job, so nothing a job leaves carries over.
+
 **Decision.** `factory/` holds a Dockerfile that builds an Azure Pipelines agent carrying `sdlc`, Claude
 Code and the `sdlc` plugin, with the binary packed and the plugin copied from the commit being built. It
 runs on a Linux host as a systemd service, one fresh container per job, registering into a pool of its
@@ -7859,6 +7864,36 @@ mentioned the command.
 nobody agreed to govern -- produces drafts on a local branch, which bind nothing until a person places them and
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
+
+### D-240 — The factory's agent shares the job's work folder, at the same path, and the host's network
+
+**Governs:** §10.5
+
+**Decision.** The unit that runs the factory's agent mounts the host's `/azp/_work` into the container at the same
+path, the folder `start.sh` registers the agent with, and runs the container on the host's network. Before each
+container starts, the unit empties the folder and hands it to the image's `agent` user by number; the Dockerfile
+fixes that user's uid and gid at 1655, the number it already had, and a test holds the unit to it.
+
+**Why.** A container a job starts runs on the host's engine, through the mounted socket, and sees the host rather
+than the agent's container. A real factory run on a self-hosted VM showed both halves of that. A solution's Linux
+evidence script mounted its checkout's git folder and a scratch folder into the container it started; the paths
+existed only inside the agent's container, so the host's engine made empty root-owned folders and mounted those,
+the evidence container cloned nothing, and of thirteen cycles built none reached a verdict. And a test that pinged
+the Redis its Aspire run started failed every run, because the port was published on the host's `localhost`,
+which the agent's own does not reach. With the folder shared at the same path, every path a job names means the
+same on both sides, and with the host's network, every port a job's container publishes is where the job looks.
+Both were proved on that VM before they were written here. Emptying the folder keeps D-96's *nothing carries over*
+true now that the folder outlives the container.
+
+**Rejected.** *Docker in Docker*: a second engine inside each job, privileged, which starts cold every job and
+gives a solution's tests an engine unlike the one their pipeline uses elsewhere. *Translating paths in each
+solution's script*: every solution would have to know it runs inside an agent's container, and each script that
+forgot would fail silently, as the one that showed this did. *A bridge network and `host.docker.internal`*: a test
+would have to be told a host name its own run never chose, and every solution's connection strings would differ
+on the factory alone. *A volume Docker manages*: it is mounted at a path Docker picks, so a job's path still
+means nothing to the host. *The uid read from the image when the unit starts*: one more command at every start,
+for a number the Dockerfile can state once. *Leaving the folder to the agent to clean*: the agent cleans what it
+knows, and a job's containers write as root into folders it does not.
 
 ### D-239 — A run says what it is doing as it goes, every warning and error reaches the person, and a host that is out is waited out rather than blamed
 

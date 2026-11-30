@@ -83,6 +83,12 @@ exists for this, such as a build VM, and **not your own computer** (a job there 
    sudo systemctl enable --now sdlc-factory-agent
    ```
 
+   The unit shares two things of the host's with the agent: the job's work folder, `/azp/_work`, at the same path,
+   and the host's network. A container a job starts runs on the host's engine, so without them it sees an empty
+   folder where the job's files should be, and publishes its ports where the agent cannot reach them. The unit
+   empties that folder before each job. **The agent shares every port the host has**, which is one more reason the
+   host exists for it alone.
+
 4. **Check it is online**: the pool lists the agent as *Online* within a minute. If not,
    `journalctl -u sdlc-factory-agent` says why.
 
@@ -238,6 +244,8 @@ From here, `running-the-factory.md` is the routine: admit plans, start a run, re
 | the `sdlc` install fails: *pins no sdlc release* or *no feed this run can reach* | the integration branch has no `.config/dotnet-tools.json` yet, or the solution's `nuget.config` hides nuget.org | run adoption on the integration branch and commit the manifest; otherwise add nuget.org back to the sources (step 2) |
 | the image's agent never shows *Online* | the token is wrong, expired, or not scoped to Agent Pools, or `AZP_POOL` names a pool that does not exist | `journalctl -u sdlc-factory-agent`: *VS30063* is the token; a pool error names the pool |
 | a step fails with *permission denied* on `/var/run/docker.sock` | the container is not in the socket's group | run it through the service file, which adds the group, rather than a bare `docker run` |
+| a container the job starts sees an empty folder where the job's files should be, and an empty root-owned folder appears on the host under `/azp/_work` | the job's `docker run -v` is resolved on the host, and the agent's work folder is not shared with it | install the unit this release ships, which mounts `/azp/_work` at the same path ([the factory's index](../../factory/README.md#sdlc-factory-agentservice)): copy it, `daemon-reload`, restart |
+| a test can't reach a container the job started on `localhost` | the container published its port on the host's `localhost`, which the agent's own does not reach | the same: the unit this release ships runs the agent on the host's network |
 | a push or a pull request is refused, *TF401027* | the build service lacks a permission | step 6c |
 | the sitrep lists nothing to merge | no approved plan was on `development` without a verify | `sdlc cycles --queued` says what is queued and what is held back, each with its reason — a forgotten `cycle/<id>/plan` branch on the remote holds its cycle back |
 | a second run is waiting | the Exclusive lock doing its job | nothing, unless the first is stuck; the six-hour limit ends it |
