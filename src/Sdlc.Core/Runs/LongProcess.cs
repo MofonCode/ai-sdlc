@@ -20,12 +20,14 @@ internal static class LongProcess
     /// <param name="arguments">Its arguments, one each.</param>
     /// <param name="workingDirectory">Where it runs.</param>
     /// <param name="cancellationToken">Stops it, and everything it started.</param>
+    /// <param name="environment">Variables set for it beyond the ones this process has, or none.</param>
     /// <returns>The exit code, -1 when it could not start, and what it printed on both streams.</returns>
     public static async Task<(int Code, string Output)> Run(
         string tool,
         IReadOnlyList<string> arguments,
         string workingDirectory,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         ProcessStartInfo start = new(ToolPath.Resolve(tool))
         {
@@ -43,6 +45,11 @@ internal static class LongProcess
         }
 
         start.Environment.Remove(PinnedRelease.HandedOnVariable);
+
+        foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
+        {
+            start.Environment[name] = value;
+        }
 
         Process process;
 

@@ -400,7 +400,8 @@ public static class Initialise
                         recorded?.Telemetry,
                         recorded?.Approval ?? ApprovalRequirement.Required,
                         recorded?.CoverageFloor ?? SolutionDocument.DefaultCoverageFloor,
-                        recorded?.BuildTools))
+                        recorded?.BuildTools,
+                        recorded?.SuiteCommand))
 
                     + Environment.NewLine;
             }

@@ -293,7 +293,9 @@ why **the whole series is accepted or rejected together**, at its one pull reque
 branch of its own and the binary merges it. Each is planned and built in a process of its own from the wave's latest
 — two in progress at once unless `--buffer` says, never two whose plans touch the same file (D-236) — and each that
 passes is merged into the wave's branch one at a time, with your whole suite run on the
-result. Two cycles can each pass alone and fail together; a merge the suite fails is undone. **A cycle that cannot be
+result: `dotnet build` and `dotnet test` on the machine running the wave, unless `solution.md` names a `suite_command`,
+which then runs it wherever it says -- a container on another operating system, for a suite whose decisions come only
+from there (D-242). Two cycles can each pass alone and fail together; a merge the suite fails is undone. **A cycle that cannot be
 saved is taken out** (D-235) — its verification stayed blocked, its merge conflicted, or the suite failed on the
 result — and the rest carry on. It is not abandoned: its branch is pushed with its code and findings, and the run's
 report — `sdlc report --run`, which leads its pull request — has a *Taken out* section saying why and where its work

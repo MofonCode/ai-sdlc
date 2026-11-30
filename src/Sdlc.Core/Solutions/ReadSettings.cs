@@ -218,9 +218,15 @@ public static class ReadSettings
                 document.ExtraBuildTools.Count == 0 ? "(none)" : string.Join(", ", document.ExtraBuildTools),
                 document.ExtraBuildTools.Count == 0 ? SettingSource.NotDeclared : SettingSource.Declared,
                 "sdlc draft solution"));
+            settings.Add(new Setting(
+                SettingGroup.Solution,
+                "suite_command",
+                document.SuiteCommand ?? "(none: dotnet build, then dotnet test)",
+                document.SuiteCommand is null ? SettingSource.NotDeclared : SettingSource.Declared,
+                "sdlc draft solution"));
         }
 
-        private static readonly string[] _keys = ["approval", "coverage_floor", "origin", "standard", "platform", "integration_branch", "telemetry", "build_tools"];
+        private static readonly string[] _keys = ["approval", "coverage_floor", "origin", "standard", "platform", "integration_branch", "telemetry", "build_tools", "suite_command"];
 
     }
 }

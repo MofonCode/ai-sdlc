@@ -9,6 +9,31 @@ Why each change was made is `CONCEPT.md`'s, cited here by decision id rather tha
 number moves is in [`AGENTS.md`](AGENTS.md), under Releasing: a **minor** is where a change that can make a
 cycle block, or changes what a person or a stage writes, is announced.
 
+## 0.63
+
+**A solution may name the command that runs its whole suite, and a merge into a run is checked by it** (D-242). Since
+0.61 every merge into a wave's or a series' branch ran `dotnet build` and `dotnet test` on the machine running the run.
+A solution whose decisions come only from a Linux run could not run a series on Windows: tests that pass on Linux
+failed there, so every merge was undone, a cycle with its Linux evidence green and a passing verification among them.
+Now `.sdlc/solution.md` may say `suite_command: pwsh eng/suite.ps1`, and that command checks every merge in place of
+the native build and runner:
+
+- It is one command line, held to the shape a `build_tools` entry is, started **without a shell** from the root of the
+  run's worktree, so the same line runs on every operating system. It must exist on the machine running the run.
+- **The merge is committed before it runs**, and `SDLC_SUITE_COMMIT` names that commit, so a command that clones
+  committed code tests what is being merged.
+- `SDLC_SUITE_RESULTS` names an absolute, empty directory; the command writes its TRX files there. Which tests failed
+  is read from them, never from the exit code, and **no TRX file is a suite that did not run**: the merge is undone and
+  the refusal quotes the last lines the command printed. It must leave the worktree as it found it.
+- A refusal for a build that failed now quotes its last lines too.
+- `sdlc settings` shows the key; `sdlc draft solution` carries it.
+
+**What moving to it asks.** Nothing, unless the solution wants it: with no `suite_command`, every merge is checked as
+before. It is a minor because `solution.md`, a file only a person writes, gained a key, and because a `solution.md` the
+merge result cannot read -- one whose `suite_command` is not one command, for instance -- now undoes the merge rather
+than running the native suite. A solution that writes the key needs this release pinned: an earlier binary reads past
+it and checks the merge natively.
+
 ## 0.62
 
 **A run says what it is doing, and nothing goes wrong unseen** (D-239). A real series hit a usage limit, recorded every

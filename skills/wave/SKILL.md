@@ -127,7 +127,8 @@ sdlc wave run --solution <the wave's worktree>
 **One command, and the binary drives it** (D-187, D-234): it builds each cycle of the wave on a branch and in a
 worktree of its own, taken from `wave/<id>`, at most two in progress at once (`--buffer <n>` says otherwise) and never
 two whose plans declare the same file — each implemented, verified and remediated as one cycle is, in a process of its
-own. Each that passes is merged into `wave/<id>` with the whole suite run on the result; one that does not is taken out,
+own. Each that passes is merged into `wave/<id>` with the whole suite run on the result -- by the solution's
+`suite_command` when it names one (D-242); one that does not is taken out,
 its branch pushed (D-235). Then it opens **one pull request for the wave**. Tell the person in one line that the build has
 started and that you will report when it ends. **Never start the build yourself** in this session: if the
 command refuses, show what it said.

@@ -78,7 +78,7 @@ public static class SdlcServices
         // Work trackers, read through the platforms' own CLIs so the binary never holds a token (D-89).
         services.TryAddSingleton<ITracker, CliTracker>();
         services.TryAddSingleton<IAgentProcess, CliAgentProcess>();
-        services.TryAddSingleton<ISuiteRunner, DotnetSuiteRunner>();
+        services.TryAddSingleton<ISuiteRunner, SolutionSuiteRunner>();
         services.TryAddSingleton<IWaveRunner, NoWaveRunner>();
         services.TryAddSingleton<IBranchPolicies, CliBranchPolicies>();
 

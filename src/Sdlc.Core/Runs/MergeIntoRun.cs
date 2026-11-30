@@ -21,6 +21,9 @@ namespace Sdlc.Core.Runs;
 /// <para><strong>Each merge is tested where it lands.</strong> Two cycles can each pass on their own and fail together;
 /// a cycle built beside another never ran the other's code. So the suite runs once on the merged commit, and a merge it
 /// does not pass is undone, leaving the branch where it was.</para>
+/// <para><strong>The merge is committed before the suite runs</strong>, on a working copy nobody had changed, so the
+/// suite always runs on a commit: a solution's own <c>suite_command</c> may clone it rather than read the working tree,
+/// and a merge it does not pass is undone as any other is (D-242).</para>
 /// <para><strong>A conflict is never resolved here.</strong> The merge is abandoned and the files named; which side
 /// wins is a person's to settle, or the cycle's to rebuild on the run's latest.</para>
 /// </remarks>
@@ -147,7 +150,7 @@ public static class MergeIntoRun
                     await LongProcess.Git(root, cancellationToken, "reset", "--hard", before).ConfigureAwait(false);
 
                     string why = !run.Built
-                        ? "the result did not build"
+                        ? (run.Stopped ?? "the result did not build") + Said(run.Log)
                         : tests.IsFailed
                             ? string.Join("; ", tests.Errors.Select(error => error.Message))
                             : string.Create(CultureInfo.InvariantCulture, $"{Count(failed.Count, "test")} failed on the result: {string.Join(", ", failed.Take(8))}{(failed.Count > 8 ? " and more" : string.Empty)}");
@@ -159,7 +162,7 @@ public static class MergeIntoRun
                         failed));
                 }
 
-                Result kept = await Keep(root, request, head, tests.Value, run.Results, cancellationToken).ConfigureAwait(false);
+                Result kept = await Keep(root, request, head, tests.Value, run.Results, run.Platform, cancellationToken).ConfigureAwait(false);
 
                 if (kept.IsFailed)
                 {
@@ -215,6 +218,7 @@ public static class MergeIntoRun
             string head,
             List<RecordedTest> tests,
             IReadOnlyList<string> results,
+            string? platform,
             CancellationToken cancellationToken)
         {
             string directory = MergeEvidence.DirectoryIn(root, request.Kind, request.Id);
@@ -230,7 +234,7 @@ public static class MergeIntoRun
                 null,
                 clock.GetUtcNow(),
                 tests,
-                string.Create(CultureInfo.InvariantCulture, $"{RuntimeInformation.OSDescription.Trim()} {RuntimeInformation.OSArchitecture}"));
+                platform ?? string.Create(CultureInfo.InvariantCulture, $"{RuntimeInformation.OSDescription.Trim()} {RuntimeInformation.OSArchitecture}"));
 
             await File.WriteAllTextAsync(Path.Combine(directory, RecordEvidence.HeadFileName), head + "\n", cancellationToken).ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(directory, RecordEvidence.SummaryFileName), TestSummaryReader.Write(summary), cancellationToken).ConfigureAwait(false);
@@ -250,6 +254,16 @@ public static class MergeIntoRun
             text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         private static string Last(string text) => Lines(text).LastOrDefault() ?? "git said nothing";
+
+        /// <summary>The last lines a suite that did not run printed, for the refusal to quote, or nothing.</summary>
+        private static string Said(string log)
+        {
+            string[] lines = Lines(log);
+
+            return lines.Length == 0
+                ? string.Empty
+                : string.Create(CultureInfo.InvariantCulture, $" (it said: {string.Join(" / ", lines.TakeLast(3))})");
+        }
 
         private static string Count(int count, string noun) =>
             string.Create(CultureInfo.InvariantCulture, $"{count} {noun}{(count == 1 ? string.Empty : "s")}");

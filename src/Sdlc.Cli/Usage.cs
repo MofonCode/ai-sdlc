@@ -158,14 +158,15 @@ internal static class Usage
                                      at once (2 unless the record says), never two whose plans
                                      declare the same file. Each that passes is merged into the
                                      wave, one at a time under a lock, with the whole suite run on
-                                     the result; a merge that conflicts or fails is undone. A cycle
-                                     that stops is judged once under approval: none -- a blocker it
-                                     needs written and the cycle parked, then nothing more starts,
-                                     what runs finishes and the wave closes -- or taken out, its
-                                     branch pushed. Then, unless --no-pr, the wave's one pull
-                                     request. A usage limit or a failed service is waited out and
-                                     the step run again; a host no wait mends stops the wave
-                                     partway. Each event goes to standard error and to
+                                     the result -- dotnet build and dotnet test, or the solution's
+                                     suite_command (D-242); a merge that conflicts or fails is
+                                     undone. A cycle that stops is judged once under approval: none
+                                     -- a blocker it needs written and the cycle parked, then
+                                     nothing more starts, what runs finishes and the wave closes --
+                                     or taken out, its branch pushed. Then, unless --no-pr, the
+                                     wave's one pull request. A usage limit or a failed service is
+                                     waited out and the step run again; a host no wait mends stops
+                                     the wave partway. Each event goes to standard error and to
                                      .sdlc/logs/wave-<id>.log in the main checkout, each WARNING
                                      and ERROR marked, and each warning and error is kept in the
                                      record too. Refused off a wave's branch. --solution names its

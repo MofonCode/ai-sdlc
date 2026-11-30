@@ -105,6 +105,11 @@ public enum ApprovalRequirement
 /// The commands the build's own process may run beyond the ones every build is given, each a bare command name or
 /// one command line that starts with one (D-202, D-224). Absent reads as none, which is what every build had before the key existed.
 /// </param>
+/// <param name="SuiteCommand">
+/// The one command line that runs the solution's whole suite when a merge into a run's branch is checked, in place of
+/// <c>dotnet build</c> and <c>dotnet test</c> (D-242). Absent reads as none, and the merge is checked as it was before the
+/// key existed.
+/// </param>
 public sealed record SolutionDocument(
     SolutionOrigin Origin,
     SolutionStandard Standard,
@@ -113,7 +118,8 @@ public sealed record SolutionDocument(
     string? Telemetry = null,
     ApprovalRequirement Approval = ApprovalRequirement.Required,
     double CoverageFloor = SolutionDocument.DefaultCoverageFloor,
-    IReadOnlyList<string>? BuildTools = null)
+    IReadOnlyList<string>? BuildTools = null,
+    string? SuiteCommand = null)
 {
     /// <summary>The commands the build's own process may run beyond its own, never null.</summary>
     public IReadOnlyList<string> ExtraBuildTools => BuildTools ?? [];
@@ -169,6 +175,7 @@ public sealed record SolutionDocument(
     /// </param>
     /// <param name="coverageFloor">The coverage floor. Always written, for the reason the approval is.</param>
     /// <param name="buildTools">The build's extra commands, or null or empty to leave the key out, as telemetry is.</param>
+    /// <param name="suiteCommand">The command that runs the whole suite, or null to leave the key out, as telemetry is.</param>
     /// <returns>One line per key, without the fences.</returns>
     public static string[] Keys(
         SolutionOrigin origin,
@@ -178,7 +185,8 @@ public sealed record SolutionDocument(
         string? telemetry = null,
         ApprovalRequirement approval = ApprovalRequirement.Required,
         double coverageFloor = DefaultCoverageFloor,
-        IReadOnlyList<string>? buildTools = null) =>
+        IReadOnlyList<string>? buildTools = null,
+        string? suiteCommand = null) =>
     [
         "origin: " + NameOf(origin),
         "standard: " + NameOf(standard),
@@ -188,6 +196,7 @@ public sealed record SolutionDocument(
         "coverage_floor: " + FloorName(coverageFloor),
         .. telemetry is null ? Array.Empty<string>() : ["telemetry: " + telemetry],
         .. buildTools is null or { Count: 0 } ? Array.Empty<string>() : ["build_tools: " + string.Join(", ", buildTools)],
+        .. suiteCommand is null ? Array.Empty<string>() : ["suite_command: " + suiteCommand],
     ];
 
     /// <summary>
@@ -304,6 +313,20 @@ public sealed record SolutionDocument(
             }
         }
 
+        // Absent is none, and a merge is checked by the native build and runner as before (D-242). The binary starts it
+        // without a shell, so it is held to the shape a build_tools entry is: a bare command name, then words that are
+        // only words. Anything a shell would read as more would reach the command as a literal argument instead.
+        string? suite = string.IsNullOrWhiteSpace(shape?.SuiteCommand)
+            ? null
+            : string.Join(' ', shape.SuiteCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+        if (suite is not null && !IsCommandLine(suite))
+        {
+            errors.Add(new Error(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{source}: suite_command is '{shape?.SuiteCommand?.Trim()}'. Expected one command line that starts with a bare command name, such as pwsh eng/suite.ps1 -- no wildcard, path in place of the command, quote, variable or second command.")));
+        }
+
         return errors.Count > 0
             ? Result.Fail<SolutionDocument>(errors)
             : Result.Ok(new SolutionDocument(
@@ -314,7 +337,8 @@ public sealed record SolutionDocument(
                 string.IsNullOrWhiteSpace(shape?.Telemetry) ? null : shape.Telemetry.Trim(),
                 approval,
                 floor,
-                tools.Count == 0 ? null : tools));
+                tools.Count == 0 ? null : tools,
+                suite));
     }
 
     /// <summary>Whether a build tool's name is a bare command: letters, digits, dots, hyphens and underscores.</summary>
@@ -716,6 +740,8 @@ public sealed record SolutionDocument(
         public string? CoverageFloor { get; set; }
 
         public string? BuildTools { get; set; }
+
+        public string? SuiteCommand { get; set; }
     }
 
 }

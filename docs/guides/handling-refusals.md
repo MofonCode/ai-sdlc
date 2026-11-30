@@ -390,7 +390,8 @@ The worktree's `.sdlc/solution.md` would not read, so the build was never starte
 and the usual one is `build_tools` naming something that is not one command: `docker *`, a path in place of the
 command, a quote, a variable, `;` or `&&`. Each entry is allowed as `Bash(<entry> *)`, so any of those would allow
 more than the command you meant. A command line is fine: `docker build` grants that line and never `docker run`
-(D-224).
+(D-224). `suite_command` is held to the same shape, and one that is not stops every merge into a wave or a series
+as well: the merge is undone, quoting this message, rather than checked by the native suite (D-242).
 
 **Next:** `sdlc draft solution`, correct the line to commands separated by commas — `build_tools: pwsh, docker
 build` — rename the draft into place, commit it, and build again.

@@ -77,6 +77,7 @@ A solution is one governed repository. Everything below lives in it.
 | `coverage_floor` | a whole percentage; `80%` when absent | the whole-codebase coverage at or above which a cycle need not hold the baseline. Under it, the codebase may not fall (D-157). A person lowers it to answer a fall no test can close, such as a change in how coverage is measured |
 | `telemetry` | `appinsights:<application id>`; absent for most | where Operate reads production's errors from, to file them as leads on the platform's tracker. Optional, and written only when set |
 | `build_tools` | commands, comma-separated, each a bare name or one command line that starts with one; absent for most | the commands a build's own process may run beyond its own, each allowed as that command -- or that command line -- and nothing wider (D-202, D-224). Optional, and written only when set |
+| `suite_command` | one command line, held to the shape a `build_tools` entry is; absent for most | the command that runs the whole suite when a merge into a wave's or a series' branch is checked, in place of `dotnet build` and `dotnet test`. Started without a shell from the worktree's root on the committed merge, with `SDLC_SUITE_COMMIT` naming it and `SDLC_SUITE_RESULTS` the directory its TRX files go in; no TRX file is a suite that did not run (D-242). Optional, and written only when set |
 
 **There is no `profile` key.** A solution adopted before the declared stack listed its own rules may still carry one, and nothing reads it: the rules come from the declared stack alone.
 
