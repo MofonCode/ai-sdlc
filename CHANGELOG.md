@@ -68,6 +68,18 @@ sudo systemctl restart sdlc-factory-agent
 
 Nothing in a solution changes.
 
+**From 0.62.3 the factory's time limit is picked when the run starts** (D-241). A real series of thirty-one items
+reached the pipeline's fixed six hours partway through a wave. The factory's pipeline now takes `timeout` beside
+`buffer`, in minutes, 360 unless somebody says, and the job's timeout reads it. It stays a ceiling: 30 to 2880
+minutes, refused otherwise at the series step before anything starts, and never unbounded, since a ceiling is what
+stops a run that loops. `sdlc factory run --timeout <minutes>` passes it, refusing a number out of range, and a
+pipeline written before this release when one is asked of it. A hosted agent still ends a job at six hours whatever
+the limit says.
+
+**What moving to it asks.** Run `sdlc factory` to write the pipeline's new parameter, which the upgrade pipeline does.
+A pipeline left as an older release wrote it still runs for six hours, and `sdlc factory run` starts it as before
+without `--timeout`.
+
 ## 0.61
 
 **A run loses at most the step it was on** (D-233). Six changes, each from a way a real series lost more:

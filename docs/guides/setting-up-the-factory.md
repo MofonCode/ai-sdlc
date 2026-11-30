@@ -36,7 +36,7 @@ It needs one credential, and **either of these works**:
 | Where it comes from | the Anthropic Console: **API keys > Create key** | run `claude setup-token` on your machine and sign in with your Claude account |
 | Who pays | the Console account, per token | your Claude subscription, inside its usage limits |
 | Good for | a team that depends on the factory's runs | trying the factory out, on your own plan |
-| Watch out for | the bill: a run is bounded by its six-hour limit, not by a budget | **the plan's usage limits** — a long run can run out partway, and those cycles end *did not finish* — and whether its terms allow a team's shared pipeline |
+| Watch out for | the bill: a run is bounded by the time limit you start it with, six hours unless you say, not by a budget | **the plan's usage limits** — a long run can run out partway, and those cycles end *did not finish* — and whether its terms allow a team's shared pipeline |
 
 **Set one.** If both are set, the pipeline uses the API key and ignores the token, so who pays never
 depends on anything else.
@@ -55,7 +55,7 @@ installs whatever is missing**, so there are three ways to do this step:
 | What you do | build the image from this repository on a Linux host with Docker, and run it as a service, below | install `sdlc` and Claude Code on it once — `installing-the-plugin.md` — and register it in an agent pool | put the `sdlc` package on a feed the agent can read, below |
 | Each run | a fresh container that installs nothing | installs nothing, so it starts faster | installs both |
 | When you upgrade | nothing: each run installs the release its branch pins from nuget.org. Rebuild the image to refresh what it carries — [the factory's index, Upgrading](../../factory/README.md#sdlc-factory-agentservice) | nothing: the run installs the release its branch pins | nothing |
-| Good for | a self-hosted factory: no feed needed, and the binary and plugin always from one release | an agent you already maintain | no machine of your own, if the job's time limit allows six hours |
+| Good for | a self-hosted factory: no feed needed, and the binary and plugin always from one release | an agent you already maintain | no machine of your own, if six hours is long enough: a hosted job ends there whatever time limit you start it with |
 
 ### With the factory's agent image
 
@@ -228,7 +228,9 @@ sitrep. Review the pull request as you would a person's, and merge it — or clo
 
 There is no schedule to switch on. When `sdlc cycles --queued` lists what you want built, start the pipeline —
 from the Actions tab or Pipelines > Run pipeline, or `gh workflow run sdlc-factory.yml` / `az pipelines run
---name <its name>` — and set `buffer` to how many cycles each wave may have in progress at once, 2 unless you say; the series takes on its list, printed with its size when it starts. Start it before you leave and it has run by the
+--name <its name>` — and set `buffer` to how many cycles each wave may have in progress at once, 2 unless you say, and `timeout` to the
+run's time limit in minutes, its spend ceiling, 360 unless you say and 30 to 2880 (D-241) — `sdlc factory run --buffer
+<n> --timeout <minutes>` passes both; the series takes on its list, printed with its size when it starts. Start it before you leave and it has run by the
 morning; start it again once your merges have made the next cycles ready.
 
 From here, `running-the-factory.md` is the routine: admit plans, start a run, read the sitrep, merge.
@@ -248,7 +250,9 @@ From here, `running-the-factory.md` is the routine: admit plans, start a run, re
 | a test can't reach a container the job started on `localhost` | the container published its port on the host's `localhost`, which the agent's own does not reach | the same: the unit this release ships runs the agent on the host's network |
 | a push or a pull request is refused, *TF401027* | the build service lacks a permission | step 6c |
 | the sitrep lists nothing to merge | no approved plan was on `development` without a verify | `sdlc cycles --queued` says what is queued and what is held back, each with its reason — a forgotten `cycle/<id>/plan` branch on the remote holds its cycle back |
-| a second run is waiting | the Exclusive lock doing its job | nothing, unless the first is stuck; the six-hour limit ends it |
+| a second run is waiting | the Exclusive lock doing its job | nothing, unless the first is stuck; its time limit ends it |
+| the run ends partway with the job timed out | it reached the time limit it was started with, six hours unless somebody said | read its sitrep and start it again, which takes on what is still ready. Give a long list more with `timeout`, up to 2880 minutes, on a self-hosted agent |
+| the run stops at once: *timeout is a whole number of minutes, 30 to 2880* | the time limit it was started with is out of range | start it again with one inside the range, or leave it empty for 360 |
 
 ## Where to go next
 

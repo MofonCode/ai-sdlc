@@ -214,19 +214,24 @@ internal static class Usage
                                      pipeline each is raised as its annotation too. Exits non-zero
                                      when it stops before its pull request. --solution names the
                                      worktree 'series start' printed. The factory runs this.
-            factory run [--buffer <n>] [--pipeline <name>]
+            factory run [--buffer <n>] [--timeout <minutes>] [--pipeline <name>]
                                      Start the factory on the recorded platform, through its own
                                      CLI signed in as you: 'gh workflow run sdlc-factory.yml' on
                                      GitHub, 'az pipelines run --name sdlc-factory' on Azure
                                      DevOps (--pipeline names another), on the integration
                                      branch, with the cycle buffer its series hands each wave (2
-                                     unless --buffer says). Prints the command, then runs it.
-                                     Refuses on a local solution or with no pipeline written.
+                                     unless --buffer says) and the run's time limit, its spend
+                                     ceiling (360 minutes unless --timeout says, 30 to 2880).
+                                     Prints the command, then runs it. Refuses on a local
+                                     solution, with no pipeline written, a time limit out of
+                                     range, or one asked of a pipeline written before it could
+                                     be picked.
             factory                  Write the factory's pipeline for the recorded platform: a run
                                      a person starts, never a schedule, of one series from the
                                      integration branch -- 'series start' with the cycle buffer
                                      asked for as its input, then 'series run' in its worktree --
-                                     one run at a time, six hours at most, proving the hooks
+                                     one run at a time, inside the time limit picked when it
+                                     starts, six hours unless somebody says, proving the hooks
                                      refuse before it builds, and publishing the sitrep. It never
                                      merges. Refuses on a local solution. --keep leaves a file
                                      that already carries every step this release writes as it

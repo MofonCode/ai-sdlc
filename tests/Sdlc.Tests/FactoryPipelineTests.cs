@@ -166,14 +166,39 @@ public sealed class FactoryPipelineTests
     }
 
     [TestMethod]
-    [DataRow(Platform.GitHub, "timeout-minutes", "concurrency")]
-    [DataRow(Platform.AzureDevOps, "timeoutInMinutes", "Exclusive lock")]
-    public void It_has_a_time_limit_and_runs_one_at_a_time(Platform platform, string limit, string lockSetting)
+    [DataRow(Platform.GitHub, "    timeout-minutes: ${{ fromJSON(inputs.timeout || '360') }}", "      timeout:", "        default: '360'", "concurrency")]
+    [DataRow(Platform.AzureDevOps, "    timeoutInMinutes: ${{ parameters.timeout }}", "  - name: timeout", "    default: 360", "Exclusive lock")]
+    public void It_has_a_time_limit_a_person_picks_and_runs_one_at_a_time(Platform platform, string limit, string parameter, string fallback, string lockSetting)
     {
+        // D-241: the job's timeout is the spend ceiling, since remediation has none, and it reads the parameter a person
+        // sets when the run starts, six hours unless they say.
+        string pipeline = FactoryPipeline.Text(platform, "development").ReplaceLineEndings("\n");
+        int declared = pipeline.IndexOf(parameter + "\n", StringComparison.Ordinal);
+
+        StringAssert.Contains(pipeline, limit + "\n", "The job's timeout reads the time limit asked for.");
+        Assert.IsTrue(declared > 0, "The time limit is a parameter of the run.");
+        StringAssert.Contains(pipeline[declared..], fallback, "Six hours unless the person says.");
+        StringAssert.Contains(pipeline, "30 to 2880", "The form says the range.");
+        Assert.IsFalse(pipeline.Contains("timeout-minutes: 360", StringComparison.Ordinal) || pipeline.Contains("timeoutInMinutes: 360", StringComparison.Ordinal), "No fixed number is left in the job.");
+        StringAssert.Contains(pipeline, lockSetting, "Two runs must not pick the same cycles.");
+    }
+
+    [TestMethod]
+    [DataRow(Platform.GitHub, "TIME_LIMIT: ${{ inputs.timeout }}")]
+    [DataRow(Platform.AzureDevOps, "TIME_LIMIT: ${{ parameters.timeout }}")]
+    public void A_time_limit_out_of_range_stops_the_run_before_the_series_starts(Platform platform, string handed)
+    {
+        // A 0 would leave an Azure DevOps job on a self-hosted agent with no ceiling at all, and a run a ceiling is what
+        // caught 143 empty waves (D-239). The series step refuses it before anything starts.
         string pipeline = FactoryPipeline.Text(platform, "development");
 
-        StringAssert.Contains(pipeline, limit, "The job's timeout is the spend ceiling, since remediation has none.");
-        StringAssert.Contains(pipeline, lockSetting, "Two runs must not pick the same cycles.");
+        int check = pipeline.IndexOf("[ \"$TIME_LIMIT\" -ge 30 ] && [ \"$TIME_LIMIT\" -le 2880 ]", StringComparison.Ordinal);
+        int refusal = pipeline.IndexOf("timeout is a whole number of minutes, 30 to 2880: '$TIME_LIMIT' is not.\"; exit 1; }", StringComparison.Ordinal);
+        int start = pipeline.IndexOf("series=\"$(sdlc series start", StringComparison.Ordinal);
+
+        Assert.IsTrue(check > 0 && refusal > check && start > refusal, "The time limit is checked, then the series starts.");
+        StringAssert.Contains(pipeline, handed, "It arrives through the environment, never pasted into the script.");
+        StringAssert.Contains(pipeline, "${TIME_LIMIT:-360}", "Left empty, it is six hours.");
     }
 
     [TestMethod]
@@ -466,5 +491,88 @@ public sealed class FactoryPipelineTests
         CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.GitHub)), FactoryPipeline.Text(Platform.GitHub, "development"));
         StartFactory.Response github = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query())).Value;
         Assert.AreEqual("gh workflow run sdlc-factory.yml --ref development -f buffer=2", github.Line, "The pipeline's own default buffer when none is given.");
+    }
+
+    [TestMethod]
+    public async Task Starting_the_factory_passes_the_time_limit_asked_for_and_refuses_one_out_of_range()
+    {
+        // D-241: the run's spend ceiling is the person's to pick, 30 to 2880 minutes, and never unbounded.
+        using var workspace = CycleWorkspace.Create();
+        CycleWorkspace.WriteRaw(SolutionDocument.PathIn(workspace.Root), "---\norigin: adopted\nplatform: azure-devops\nintegration_branch: integration\n---\n");
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.AzureDevOps)), FactoryPipeline.Text(Platform.AzureDevOps, "integration"));
+        using var gate = Gate.For(workspace.Root);
+
+        StartFactory.Response azure = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(TimeLimit: 720))).Value;
+        Assert.AreEqual("az pipelines run --name sdlc-factory --branch integration --parameters buffer=2 timeout=720", azure.Line);
+
+        StartFactory.Response unasked = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query())).Value;
+        Assert.IsFalse(unasked.Line.Contains("timeout", StringComparison.Ordinal), "Left out, the pipeline's own six hours stand.");
+
+        foreach (int limit in new[] { 0, 29, 2881 })
+        {
+            Result<StartFactory.Response> refused = await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(TimeLimit: limit));
+            Assert.IsTrue(refused.IsFailed, $"{limit} minutes is outside the range.");
+            StringAssert.Contains(refused.Errors[0].Message, "30 to 2880 minutes");
+            StringAssert.Contains(refused.Errors[0].Message, "Leave --timeout out for 360");
+        }
+
+        Assert.IsTrue((await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(TimeLimit: 30))).IsSuccess, "The bounds are inside.");
+        Assert.IsTrue((await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(TimeLimit: 2880))).IsSuccess, "The bounds are inside.");
+
+        CycleWorkspace.WriteRaw(SolutionDocument.PathIn(workspace.Root), "---\norigin: adopted\nplatform: github\n---\n");
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.GitHub)), FactoryPipeline.Text(Platform.GitHub, "development"));
+        StartFactory.Response github = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(TimeLimit: 1440))).Value;
+        Assert.AreEqual("gh workflow run sdlc-factory.yml --ref development -f buffer=2 -f timeout=1440", github.Line);
+    }
+
+    [TestMethod]
+    [DataRow(Platform.AzureDevOps, "azure-devops", "    timeoutInMinutes: ${{ parameters.timeout }}", "    timeoutInMinutes: 360")]
+    [DataRow(Platform.GitHub, "github", "    timeout-minutes: ${{ fromJSON(inputs.timeout || '360') }}", "    timeout-minutes: 360")]
+    public async Task A_time_limit_asked_of_a_pipeline_written_before_it_could_be_picked_is_refused_naming_the_rewrite(Platform platform, string recorded, string reads, string fixedLimit)
+    {
+        // The platform would refuse an input the file does not declare, in words about inputs. The binary says what to do.
+        using var workspace = CycleWorkspace.Create();
+        CycleWorkspace.WriteRaw(SolutionDocument.PathIn(workspace.Root), $"---\norigin: adopted\nplatform: {recorded}\n---\n");
+        string older = FactoryPipeline.Text(platform, "development").Replace(reads, fixedLimit, StringComparison.Ordinal);
+        older = string.Join(Environment.NewLine, older.Split(Environment.NewLine).Where(line => !line.Contains("TIME_LIMIT", StringComparison.Ordinal)));
+        Assert.IsFalse(older.Contains(".timeout", StringComparison.Ordinal), "The test needs a file that reads no time limit.");
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(platform)), older);
+        using var gate = Gate.For(workspace.Root);
+
+        Result<StartFactory.Response> refused = await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(TimeLimit: 720));
+
+        Assert.IsTrue(refused.IsFailed);
+        StringAssert.Contains(refused.Errors[0].Message, "'sdlc factory'");
+        Assert.IsTrue((await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query())).IsSuccess, "Without --timeout an older pipeline still starts.");
+    }
+
+    [TestMethod]
+    public async Task With_keep_a_pipeline_whose_time_limit_was_fixed_is_merged_to_read_the_one_asked_for()
+    {
+        // The upgrade pipeline runs 'sdlc factory --keep'. A file an older release wrote, its job fixed at six hours and its
+        // series step reading no time limit, would leave 'sdlc factory run --timeout' with nothing to set.
+        using var workspace = CycleWorkspace.Create();
+        CycleWorkspace.WriteRaw(
+            SolutionDocument.PathIn(workspace.Root),
+            "---\norigin: adopted\nplatform: azure-devops\nintegration_branch: integration\n---\n");
+        string path = Path.Combine(workspace.Root, ".azuredevops", "sdlc-factory.yml");
+        string template = FactoryPipeline.Text(Platform.AzureDevOps, "integration");
+        string older = string.Join(
+            Environment.NewLine,
+            template.Replace("timeoutInMinutes: ${{ parameters.timeout }}", "timeoutInMinutes: 360", StringComparison.Ordinal)
+                .Replace("      vmImage: ubuntu-latest", "      name: OurFactory", StringComparison.Ordinal)
+                .Split(Environment.NewLine)
+                .Where(line => !line.Contains("TIME_LIMIT", StringComparison.Ordinal) && !line.Contains("time limit", StringComparison.Ordinal)));
+        CycleWorkspace.WriteRaw(path, older);
+        using var gate = Gate.For(workspace.Root);
+
+        WriteFactoryPipeline.Response written = (await gate.Send<WriteFactoryPipeline.Command, WriteFactoryPipeline.Response>(new WriteFactoryPipeline.Command(Keep: true))).Value;
+        string merged = await File.ReadAllTextAsync(path);
+
+        Assert.IsFalse(written.Kept, "A file whose series step reads no time limit does not carry this release's steps.");
+        StringAssert.Contains(merged, "timeoutInMinutes: ${{ parameters.timeout }}");
+        StringAssert.Contains(merged, "  - name: timeout");
+        StringAssert.Contains(merged, "TIME_LIMIT: ${{ parameters.timeout }}");
+        StringAssert.Contains(merged, "name: OurFactory", "The team's pool is carried.");
     }
 }

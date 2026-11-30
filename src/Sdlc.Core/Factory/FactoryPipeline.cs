@@ -22,6 +22,15 @@ namespace Sdlc.Core.Factory;
 /// </remarks>
 public static class FactoryPipeline
 {
+    /// <summary>The run's time limit when a person names none, in minutes: six hours (D-241).</summary>
+    public const int DefaultTimeLimit = 360;
+
+    /// <summary>The shortest time limit a run takes, in minutes: less is spent installing and proving before a cycle starts.</summary>
+    public const int MinimumTimeLimit = 30;
+
+    /// <summary>The longest time limit a run takes, in minutes: two days, a weekend's run and no more (D-241).</summary>
+    public const int MaximumTimeLimit = 2880;
+
     /// <summary>Where the factory's pipeline lives in a solution.</summary>
     /// <param name="platform">The platform.</param>
     /// <returns>The path, relative to the root.</returns>
@@ -70,6 +79,10 @@ public static class FactoryPipeline
                 "        description: How many cycles each wave may have in progress at once.",
                 "        required: false",
                 "        default: '2'",
+                "      timeout:",
+                $"        description: {TimeLimitDescription} A hosted runner stops a job at 360 whatever this says.",
+                "        required: false",
+                $"        default: '{DefaultTimeLimit}'",
                 string.Empty,
                 "# One run at a time. A second waits rather than picking the same cycles.",
                 "concurrency:",
@@ -79,9 +92,9 @@ public static class FactoryPipeline
                 "jobs:",
                 "  factory:",
                 "    runs-on: ubuntu-latest",
-                "    # The spend ceiling. Remediation has no pass limit (D-66); this stops a run, writes no outcome,",
-                "    # and leaves the gate's progress rule as it is.",
-                "    timeout-minutes: 360",
+                "    # The spend ceiling, picked when the run starts and never unbounded (D-241). Remediation has no pass",
+                "    # limit (D-66); this stops a run, writes no outcome, and leaves the gate's progress rule as it is.",
+                $"    timeout-minutes: ${{{{ fromJSON(inputs.timeout || '{DefaultTimeLimit}') }}}}",
                 "    steps:",
                 "      - uses: actions/checkout@v5",
                 "        with:",
@@ -117,6 +130,7 @@ public static class FactoryPipeline
                 "          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}",
                 "          GH_TOKEN: ${{ secrets.SDLC_FACTORY_TOKEN }}",
                 "          BUFFER: ${{ inputs.buffer }}",
+                "          TIME_LIMIT: ${{ inputs.timeout }}",
                 "        run: |",
                 .. Credential("          ", check: false),
                 .. Series("          "),
@@ -175,15 +189,19 @@ public static class FactoryPipeline
                 "    displayName: How many cycles each wave may have in progress at once.",
                 "    type: number",
                 "    default: 2",
+                "  - name: timeout",
+                $"    displayName: {TimeLimitDescription}",
+                "    type: number",
+                $"    default: {DefaultTimeLimit}",
                 string.Empty,
                 "lockBehavior: sequential",
                 string.Empty,
                 "jobs:",
                 "  - deployment: factory",
                 "    environment: sdlc-factory",
-                "    # The spend ceiling. Remediation has no pass limit (D-66); this stops a run, writes no",
-                "    # outcome, and leaves the gate's progress rule as it is.",
-                "    timeoutInMinutes: 360",
+                "    # The spend ceiling, picked when the run starts and never unbounded (D-241). Remediation has no",
+                "    # pass limit (D-66); this stops a run, writes no outcome, and leaves the gate's progress rule as it is.",
+                "    timeoutInMinutes: ${{ parameters.timeout }}",
                 "    pool:",
                 "      vmImage: ubuntu-latest",
                 "    strategy:",
@@ -227,6 +245,7 @@ public static class FactoryPipeline
                 "                CLAUDE_CODE_OAUTH_TOKEN: $(CLAUDE_CODE_OAUTH_TOKEN)",
                 "                AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)",
                 "                BUFFER: ${{ parameters.buffer }}",
+                "                TIME_LIMIT: ${{ parameters.timeout }}",
                 string.Empty,
                 "            # The morning starts from this page, whatever the run above did.",
                 "            - script: |",
@@ -252,14 +271,22 @@ public static class FactoryPipeline
         _ => throw new ArgumentOutOfRangeException(nameof(platform), "A local solution has nowhere to run a factory."),
     };
 
+    /// <summary>What the time limit's field says on the form a person starts the run from.</summary>
+    private static string TimeLimitDescription => string.Create(
+        CultureInfo.InvariantCulture,
+        $"The run's time limit in minutes, its spend ceiling, {MinimumTimeLimit} to {MaximumTimeLimit}. {DefaultTimeLimit} unless you say.");
+
     /// <summary>
-    /// The lines that start the series: the cycle buffer a person asked for, checked; the series' branch and worktree
+    /// The lines that start the series: the time limit and the cycle buffer a person asked for, checked; the series' branch and worktree
     /// opened from the integration branch; and its waves run there (D-234, D-236).
     /// </summary>
     /// <remarks>
     /// <para><strong>The number is read before anything starts.</strong> It is text typed into a form, so it is refused
     /// here unless it is a whole number, and <c>sdlc series start</c> refuses one below one. What the series takes on is
     /// its list, printed when it starts: there is no number of waves to ask for.</para>
+    /// <para><strong>So is the time limit.</strong> The job's timeout reads it as it was typed, and a number out of
+    /// range would make a run end before it could build anything or, at 0 on Azure DevOps, run with no ceiling at all.
+    /// Out of range or not a whole number, the run stops here (D-241).</para>
     /// <para><strong>The worktree is the one line <c>sdlc series start</c> prints on standard output</strong>, so the
     /// step hands it to <c>sdlc series run --solution</c> without parsing anything. The series' process is started
     /// as a build's is: headless, its tools named, never with the permission checks off (D-183, D-202).</para>
@@ -268,6 +295,10 @@ public static class FactoryPipeline
     /// </remarks>
     private static IEnumerable<string> Series(string indent)
     {
+        yield return indent + string.Create(CultureInfo.InvariantCulture, $"# The time limit asked for: refused here, before anything starts, unless it is {MinimumTimeLimit} to {MaximumTimeLimit} minutes.");
+        yield return indent + string.Create(CultureInfo.InvariantCulture, $"TIME_LIMIT=\"$(printf '%s' \"${{TIME_LIMIT:-{DefaultTimeLimit}}}\" | tr -d '[:space:]')\"");
+        yield return indent + string.Create(CultureInfo.InvariantCulture, $"case \"$TIME_LIMIT\" in ''|*[!0-9]*) limit=no ;; *) if [ \"${{#TIME_LIMIT}}\" -le 4 ] && [ \"$TIME_LIMIT\" -ge {MinimumTimeLimit} ] && [ \"$TIME_LIMIT\" -le {MaximumTimeLimit} ]; then limit=yes; else limit=no; fi ;; esac");
+        yield return indent + string.Create(CultureInfo.InvariantCulture, $"[ \"$limit\" = yes ] || {{ echo \"timeout is a whole number of minutes, {MinimumTimeLimit} to {MaximumTimeLimit}: '$TIME_LIMIT' is not.\"; exit 1; }}");
         yield return indent + "# The cycle buffer asked for: refused here, before anything starts, unless it is a whole number.";
         yield return indent + "BUFFER=\"$(printf '%s' \"${BUFFER:-2}\" | tr -d '[:space:]')\"";
         yield return indent + "case \"$BUFFER\" in ''|*[!0-9]*) echo \"buffer is a whole number of cycles, 1 or more: '$BUFFER' is not.\"; exit 1 ;; esac";

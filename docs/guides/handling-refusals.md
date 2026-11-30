@@ -589,11 +589,12 @@ cycle's head is recorded by recording the last cycle's evidence again on top of 
 
 ---
 
-## A wave, a series, and a run's own commands — the seven ways they are refused
+## A wave, a series, and a run's own commands — the eight ways they are refused
 
 A wave carries its cycles to `wave/<id>`; a series starts waves one after another and merges each into `series/<id>`,
 in a worktree of its own (D-234). `sdlc wave run` works on a wave's branch, `sdlc report --run` on a run's branch,
-`wave/<id>` or `series/<id>`. Each refuses before it does anything.
+`wave/<id>` or `series/<id>`, and `sdlc factory run` starts a series on the platform. Each refuses before it does
+anything.
 
 ### a buffer below one
 
@@ -603,6 +604,18 @@ with at least one (D-236). It is the one setting: a series takes on its frozen l
 number of waves and no wave size to give.
 
 **Next:** give a number of at least one, or leave `--buffer` out for 2.
+
+### a time limit the factory cannot take
+
+`sdlc factory run --timeout <minutes>` was given a number outside 30 to 2880, or the factory's pipeline was written
+before a run's time limit could be picked. The time limit is the run's spend ceiling, and never unbounded: below 30
+a run ends before it builds, and above two days it no longer bounds anything a person would notice (D-241). A
+pipeline written by an older release takes no `timeout`, and the platform would refuse it in words about inputs.
+The pipeline refuses the same range itself, so a run started from the platform's form stops at its series step with
+*timeout is a whole number of minutes, 30 to 2880*.
+
+**Next:** give a number of minutes from 30 to 2880, or leave `--timeout` out for 360. For an older pipeline, run
+`sdlc factory` and merge what it writes, as the upgrade pipeline does, or start without `--timeout`.
 
 ### not on a series' branch
 

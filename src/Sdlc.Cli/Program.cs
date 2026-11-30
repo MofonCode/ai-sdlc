@@ -1301,7 +1301,8 @@ static async Task<int> FactoryCommand(Workspace workspace, CommandLine line)
 }
 
 // The factory started on its platform (D-238): the command worked out from what the solution records, printed, then run
-// through the platform's own CLI as the person, who is signed in to it. Starting it is the decision to spend (D-143).
+// through the platform's own CLI as the person, who is signed in to it. Starting it is the decision to spend (D-143), and
+// --timeout is the run's spend ceiling, the person's to pick inside the range the pipeline holds (D-241).
 static async Task<int> FactoryRunCommand(Workspace workspace, CommandLine line)
 {
     int? buffer = await BufferOption(line, "sdlc factory run --buffer 1").ConfigureAwait(false);
@@ -1311,10 +1312,23 @@ static async Task<int> FactoryRunCommand(Workspace workspace, CommandLine line)
         return ExitCode.Usage;
     }
 
+    int? timeLimit = null;
+
+    if (line.TryOption("timeout", out string? given))
+    {
+        if (!int.TryParse(given, NumberStyles.Integer, CultureInfo.InvariantCulture, out int minutes))
+        {
+            await Console.Error.WriteLineAsync($"How long may the run take? A whole number of minutes, {FactoryPipeline.MinimumTimeLimit} to {FactoryPipeline.MaximumTimeLimit}, as in 'sdlc factory run --timeout 720'; left out, it is {FactoryPipeline.DefaultTimeLimit}.").ConfigureAwait(false);
+            return ExitCode.Usage;
+        }
+
+        timeLimit = minutes;
+    }
+
     line.TryOption("pipeline", out string? pipeline);
 
     Result<StartFactory.Response> start = await workspace
-        .Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(buffer, pipeline))
+        .Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(buffer, pipeline, timeLimit))
         .ConfigureAwait(false);
 
     if (start.IsFailed)

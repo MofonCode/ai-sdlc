@@ -17,7 +17,8 @@ namespace Sdlc.Core.Factory;
 /// run</c> on GitHub, <c>az pipelines run</c> on Azure DevOps, signed in as the person, never with a token the binary
 /// holds. The command is printed before it runs, so what was started is on the screen.</para>
 /// <para><strong>Starting it is still the decision to spend</strong> (D-143): this is a person's command, and the factory
-/// never schedules itself.</para>
+/// never schedules itself. The time limit, the run's spend ceiling, is the person's to pick too, inside a range the
+/// pipeline holds as well (D-241).</para>
 /// </remarks>
 public static class StartFactory
 {
@@ -37,7 +38,8 @@ public static class StartFactory
     /// <summary>Asks how the factory is started here.</summary>
     /// <param name="Buffer">The cycle buffer its series hands each wave, or null for the pipeline's own default.</param>
     /// <param name="Pipeline">The pipeline's name on Azure DevOps, or null for <see cref="DefaultPipeline"/>.</param>
-    public sealed record Query(int? Buffer = null, string? Pipeline = null) : IRequest<Response>;
+    /// <param name="TimeLimit">The run's time limit in minutes, or null for the pipeline's own default.</param>
+    public sealed record Query(int? Buffer = null, string? Pipeline = null, int? TimeLimit = null) : IRequest<Response>;
 
     /// <summary>The command that starts it.</summary>
     /// <param name="Platform">Where it runs.</param>
@@ -68,7 +70,9 @@ public static class StartFactory
                 return Result.Fail<Response>("This solution is local: there is no platform to run a factory on. Give it a remote and re-run adoption with --platform first.");
             }
 
-            if (!File.Exists(Path.Combine(root, FactoryPipeline.PathOf(document.Value.Platform))))
+            string pipeline = Path.Combine(root, FactoryPipeline.PathOf(document.Value.Platform));
+
+            if (!File.Exists(pipeline))
             {
                 return Result.Fail<Response>(string.Create(
                     CultureInfo.InvariantCulture,
@@ -80,12 +84,32 @@ public static class StartFactory
                 return Result.Fail<Response>(string.Create(CultureInfo.InvariantCulture, $"A wave has at least one cycle in progress at a time, and {request.Buffer} is not one. Leave --buffer out for {WaveRecord.DefaultBuffer}."));
             }
 
+            if (request.TimeLimit is { } limit and (< FactoryPipeline.MinimumTimeLimit or > FactoryPipeline.MaximumTimeLimit))
+            {
+                return Result.Fail<Response>(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"A run's time limit is its spend ceiling, {FactoryPipeline.MinimumTimeLimit} to {FactoryPipeline.MaximumTimeLimit} minutes, and {limit} is not inside it. Leave --timeout out for {FactoryPipeline.DefaultTimeLimit}."));
+            }
+
+            // A pipeline written before the time limit was a parameter takes no such input, and the platform would refuse it
+            // with words about inputs. Only a limit asked for is passed, so leaving it out still starts an older pipeline.
+            if (request.TimeLimit is not null
+                && !(await File.ReadAllTextAsync(pipeline, cancellationToken).ConfigureAwait(false)).Contains(TimeLimitReference(document.Value.Platform), StringComparison.Ordinal))
+            {
+                return Result.Fail<Response>(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The pipeline at {FactoryPipeline.PathOf(document.Value.Platform).Replace('\\', '/')} was written before a run's time limit could be picked. Write it again with 'sdlc factory' and merge it, as the upgrade pipeline does, or leave --timeout out for {FactoryPipeline.DefaultTimeLimit}."));
+            }
+
             string integration = await SolutionDocument.IntegrationBranchOf(root, cancellationToken).ConfigureAwait(false);
             string buffer = (request.Buffer ?? WaveRecord.DefaultBuffer).ToString(CultureInfo.InvariantCulture);
+            string? timeLimit = request.TimeLimit?.ToString(CultureInfo.InvariantCulture);
 
             return Result.Ok(document.Value.Platform == Platform.AzureDevOps
-                ? new Response(Platform.AzureDevOps, "az", ["pipelines", "run", "--name", request.Pipeline ?? DefaultPipeline, "--branch", integration, "--parameters", "buffer=" + buffer])
-                : new Response(Platform.GitHub, "gh", ["workflow", "run", Path.GetFileName(FactoryPipeline.PathOf(Platform.GitHub)), "--ref", integration, "-f", "buffer=" + buffer]));
+                ? new Response(Platform.AzureDevOps, "az", ["pipelines", "run", "--name", request.Pipeline ?? DefaultPipeline, "--branch", integration, "--parameters", "buffer=" + buffer, .. timeLimit is null ? (string[])[] : ["timeout=" + timeLimit]])
+                : new Response(Platform.GitHub, "gh", ["workflow", "run", Path.GetFileName(FactoryPipeline.PathOf(Platform.GitHub)), "--ref", integration, "-f", "buffer=" + buffer, .. timeLimit is null ? (string[])[] : ["-f", "timeout=" + timeLimit]]));
         }
+
+        private static string TimeLimitReference(Platform platform) => platform == Platform.AzureDevOps ? "parameters.timeout" : "inputs.timeout";
     }
 }
