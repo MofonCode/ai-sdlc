@@ -162,7 +162,7 @@ public static class MergeIntoRun
                         failed));
                 }
 
-                Result kept = await Keep(root, request, head, tests.Value, run.Results, run.Platform, cancellationToken).ConfigureAwait(false);
+                Result kept = await Keep(root, request, head, tests.Value, run.Platform, cancellationToken).ConfigureAwait(false);
 
                 if (kept.IsFailed)
                 {
@@ -212,12 +212,16 @@ public static class MergeIntoRun
         }
 
         /// <summary>Writes the merge's evidence into the run's folder and commits it on top of the merge.</summary>
+        /// <remarks>
+        /// The commit and the normalised summary, and never the runner's own results files (D-243): the summary holds every
+        /// test and its outcome, which is all the pull-request check reads, and a solution may refuse raw runner output in
+        /// its tree. Folder replaced whole, so a results file an earlier release kept here is removed by the next merge.
+        /// </remarks>
         private async Task<Result> Keep(
             string root,
             Command request,
             string head,
             List<RecordedTest> tests,
-            IReadOnlyList<string> results,
             string? platform,
             CancellationToken cancellationToken)
         {
@@ -238,11 +242,6 @@ public static class MergeIntoRun
 
             await File.WriteAllTextAsync(Path.Combine(directory, RecordEvidence.HeadFileName), head + "\n", cancellationToken).ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(directory, RecordEvidence.SummaryFileName), TestSummaryReader.Write(summary), cancellationToken).ConfigureAwait(false);
-
-            for (int index = 0; index < results.Count; index++)
-            {
-                File.Copy(results[index], Path.Combine(directory, results.Count == 1 ? RecordEvidence.TrxFileName : RecordEvidence.TrxFileNameAt(index + 1)));
-            }
 
             return repository.Commit(
                 root,

@@ -35,6 +35,12 @@ merge result cannot read -- one whose `suite_command` is not one command, for in
 than running the native suite. A solution that writes the key needs this release pinned: an earlier binary reads past
 it and checks the merge natively.
 
+**From 0.63.1 a run's merge evidence keeps no TRX file** (D-243). A green merge into a wave or a series committed the
+suite run's TRX files into the run's folder, beside the summary the pull-request check reads. A real solution refuses
+any tracked TRX outside its cycles' evidence, so its series' first merge left every later build on the series' branch
+failing its own evidence. The folder now holds the merge commit and the summary alone. **What moving to it asks.**
+Nothing: a run's next merge replaces the folder, so a TRX file an earlier release kept there goes with it.
+
 ## 0.62
 
 **A run says what it is doing, and nothing goes wrong unseen** (D-239). A real series hit a usage limit, recorded every

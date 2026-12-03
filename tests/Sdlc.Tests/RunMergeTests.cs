@@ -4,6 +4,7 @@ using FluentResults;
 using Microsoft.Extensions.DependencyInjection;
 using Sdlc.Core;
 using Sdlc.Core.Cycles;
+using Sdlc.Core.Evidence;
 using Sdlc.Core.Reports;
 using Sdlc.Core.Runs;
 using Sdlc.Core.Series;
@@ -46,6 +47,25 @@ public sealed class RunMergeTests
         Assert.AreEqual(merged.Head, evidence.Head, "The evidence names the merge commit the suite ran on.");
         Assert.AreEqual(2, evidence.Summary.Passed);
         Assert.AreEqual(string.Empty, scratch.Git("status --porcelain").Trim(), "The evidence is committed on top of the merge.");
+        CollectionAssert.AreEquivalent(
+            new[] { RecordEvidence.HeadFileName, RecordEvidence.SummaryFileName },
+            Directory.EnumerateFiles(MergeEvidence.DirectoryIn(scratch.Root, RunKind.Series, Run)).Select(Path.GetFileName).ToArray(),
+            "D-243: the commit and the summary, never the runner's own results files, which a solution may refuse in its tree.");
+    }
+
+    [TestMethod]
+    public async Task A_results_file_an_earlier_release_kept_in_the_merge_evidence_goes_with_the_next_merge()
+    {
+        using var scratch = Scratch.Create("series/" + Run);
+        string kept = MergeEvidence.RelativeDirectory(RunKind.Series, Run) + "/" + RecordEvidence.TrxFileNameAt(1);
+        scratch.Commit(kept, Trx(null));
+        scratch.Cycle(First, "src/First.cs");
+
+        MergeIntoRun.Response merged = await Merge(scratch, new Suite(), First);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, merged.Outcome, merged.Detail);
+        Assert.AreEqual(string.Empty, scratch.Git("ls-files -- \"" + kept + "\"").Trim(), "D-243: the folder is replaced whole, and the removal committed.");
+        Assert.AreEqual(string.Empty, scratch.Git("status --porcelain").Trim());
     }
 
     [TestMethod]
