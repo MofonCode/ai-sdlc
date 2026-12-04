@@ -141,6 +141,49 @@ public sealed class RebuiltDiffTests
     }
 
     [TestMethod]
+    public void The_patch_is_the_same_bytes_whatever_length_the_clone_shortens_object_ids_to()
+    {
+        // Real git, because the claim is about git (D-244): it shortens an index line's ids to a length it picks from
+        // how many objects the clone holds, nine on one working copy and eight on the pull-request check's clone.
+        using var repo = Repo.Create();
+        string from = repo.Git("rev-parse HEAD").Trim();
+        File.WriteAllText(Path.Combine(repo.Root, "Roll.cs"), "public static class Roll { }\n");
+        File.WriteAllText(Path.Combine(repo.Root, "README.md"), "# edited\n");
+        repo.Git("add -A");
+        repo.Git("commit -m change");
+
+        var git = new GitRepository();
+        string until = git.CommitOf(repo.Root, "HEAD")!;
+        repo.Git("config core.abbrev 8");
+        string? eight = git.DiffBetween(repo.Root, from, until, [".sdlc"]);
+        string? eightWorking = git.Diff(repo.Root, from, [".sdlc"]);
+        repo.Git("config core.abbrev 12");
+        string? twelve = git.DiffBetween(repo.Root, from, until, [".sdlc"]);
+
+        Assert.IsNotNull(eight);
+        Assert.AreEqual(eight, twelve);
+        Assert.AreEqual(eight, eightWorking);
+        StringAssert.Matches(eight, new System.Text.RegularExpressions.Regex(@"(?m)^index [0-9a-f]{40}\.\.[0-9a-f]{40} 100644$"));
+    }
+
+    [TestMethod]
+    public void A_patch_shortened_to_a_length_has_its_index_ids_cut_and_nothing_else()
+    {
+        string full = "diff --git a/Roll.cs b/Roll.cs\nnew file mode 100644\nindex " + new string('0', 40) + ".." + "8f3a2c9d1e" + new string('b', 30)
+            + "\n--- /dev/null\n+++ b/Roll.cs\n@@ -0,0 +1 @@\n+// index 0123456789..abcdef0123\n"
+            + "diff --git a/README.md b/README.md\nindex 1234567890" + new string('c', 30) + "..fedcba9876" + new string('d', 30) + " 100644\n";
+
+        string nine = EvidenceDiff.Shortened(full, 9);
+
+        Assert.AreEqual(
+            "diff --git a/Roll.cs b/Roll.cs\nnew file mode 100644\nindex 000000000..8f3a2c9d1"
+            + "\n--- /dev/null\n+++ b/Roll.cs\n@@ -0,0 +1 @@\n+// index 0123456789..abcdef0123\n"
+            + "diff --git a/README.md b/README.md\nindex 123456789..fedcba987 100644\n",
+            nine);
+        Assert.AreEqual(nine, EvidenceDiff.Shortened(nine, 12), "Ids already shorter are left as they are.");
+    }
+
+    [TestMethod]
     public void A_merge_tree_is_a_tree_and_the_paths_it_could_not_settle()
     {
         // Real git, because the claim is about how its output is read: the tree first, each conflicted path after it.

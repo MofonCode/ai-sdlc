@@ -41,6 +41,13 @@ any tracked TRX outside its cycles' evidence, so its series' first merge left ev
 failing its own evidence. The folder now holds the merge commit and the summary alone. **What moving to it asks.**
 Nothing: a run's next merge replaces the folder, so a TRX file an earlier release kept there goes with it.
 
+**From 0.63.1 the patch a verify judged carries object ids in full** (D-244). Git shortens the ids on a patch's
+`index` lines to a length it picks from the size of the clone, so a verify recorded on a working copy that wrote nine
+characters was refused by the pull-request check, whose clone wrote eight: the same commits, a different patch, and a
+real pull request with every test passing told to interrogate its verify again. Every patch is now taken with
+`--full-index`. **What moving to it asks.** Nothing: a verify round recorded before is still matched, by reading the
+evidence with the ids cut to each length git shortens to.
+
 ## 0.62
 
 **A run says what it is doing, and nothing goes wrong unseen** (D-239). A real series hit a usage limit, recorded every

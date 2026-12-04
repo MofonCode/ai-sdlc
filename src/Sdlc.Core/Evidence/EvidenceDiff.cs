@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Sdlc.Core.Cycles;
 using Sdlc.Core.Git;
 
@@ -15,9 +16,42 @@ namespace Sdlc.Core.Evidence;
 /// its patch is measured from the merge of the two (D-206); <see cref="From"/> is the one place that says so.</para>
 /// <para><strong>A cycle with no <c>head.sha</c> recorded its evidence before this</strong>, committed its patch,
 /// and is read from the file as before. Nothing about it is rewritten.</para>
+/// <para><strong>The patch carries object ids in full</strong> (D-244), so it is the same bytes on every clone.
+/// A round recorded before hashed the ids as its clone shortened them; <see cref="Shortened"/> rebuilds that reading.</para>
 /// </remarks>
-public static class EvidenceDiff
+public static partial class EvidenceDiff
 {
+    /// <summary>
+    /// The lengths git may have shortened an <c>index</c> line's object ids to before patches carried them in full:
+    /// seven at the least, one more each time a clone's objects quadruple, so sixteen covers any clone there is.
+    /// </summary>
+    public static IReadOnlyList<int> ShortenedLengths { get; } = Enumerable.Range(7, 10).ToArray();
+
+    /// <summary>
+    /// The patch with each <c>index</c> line's object ids cut to <paramref name="length"/> characters, as git wrote
+    /// it on a clone whose ids it shortened to that length (D-244).
+    /// </summary>
+    /// <remarks>
+    /// Git lengthens an id past its usual length where a shorter one would name two objects. That is rare, and a
+    /// patch shortened here then differs from the one git wrote; the round it was hashed for is interrogated again.
+    /// </remarks>
+    /// <param name="patch">A patch whose ids are in full.</param>
+    /// <param name="length">How many characters of each id to keep.</param>
+    /// <returns>The patch as that clone wrote it.</returns>
+    public static string Shortened(string patch, int length)
+    {
+        ArgumentNullException.ThrowIfNull(patch);
+
+        return IndexLine().Replace(
+            patch,
+            line => "index " + Cut(line.Groups["from"].Value, length) + ".." + Cut(line.Groups["until"].Value, length) + line.Groups["rest"].Value);
+    }
+
+    private static string Cut(string id, int length) => id.Length > length ? id[..length] : id;
+
+    [GeneratedRegex(@"^index (?<from>[0-9a-f]+)\.\.(?<until>[0-9a-f]+)(?<rest>[^\r\n]*)$", RegexOptions.CultureInvariant | RegexOptions.Multiline)]
+    private static partial Regex IndexLine();
+
     /// <summary>
     /// The patch rebuilt from <c>base.sha</c> and <c>head.sha</c>, or null when either is missing or git cannot
     /// reach one of the commits.

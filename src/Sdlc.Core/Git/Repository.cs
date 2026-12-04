@@ -472,6 +472,12 @@ public sealed class GitRepository : IRepository
     /// whoever has to adjudicate it, and the exclusion is what keeps the top of it from being something
     /// other than the change.
     /// </para>
+    /// <para>
+    /// <strong>Object ids in full</strong> (D-244). Git shortens the ids on a patch's <c>index</c> lines to a
+    /// length it picks from how many objects the clone holds, so one change gave a patch with nine-character ids
+    /// on a working copy and eight on the pull-request check's clone: the same commits, a different patch, and a
+    /// verify sent back for evidence nobody changed. <c>--full-index</c> writes the same bytes on every clone.
+    /// </para>
     /// </remarks>
     public string? Diff(string workingDirectory, string from, IReadOnlyList<string> exclude)
     {
@@ -492,7 +498,7 @@ public sealed class GitRepository : IRepository
 
         if (exclude.Count == 0)
         {
-            return Run(workingDirectory, $"diff {from}");
+            return Run(workingDirectory, $"diff --full-index {from}");
         }
 
         // The literal `.` is needed: a pathspec list of nothing but exclusions matches nothing, so
@@ -501,10 +507,11 @@ public sealed class GitRepository : IRepository
             ' ',
             exclude.Select(path => "\":(exclude)" + path.Replace('\\', '/').Trim('/') + "\""));
 
-        return Run(workingDirectory, $"diff {from} -- . {pathspec}");
+        return Run(workingDirectory, $"diff --full-index {from} -- . {pathspec}");
     }
 
     /// <inheritdoc />
+    /// <remarks>Object ids in full, for the reason <see cref="Diff"/> gives (D-244).</remarks>
     public string? DiffBetween(string workingDirectory, string from, string until, IReadOnlyList<string> exclude)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(from);
@@ -516,8 +523,8 @@ public sealed class GitRepository : IRepository
             exclude.Select(path => "\":(exclude)" + path.Replace('\\', '/').Trim('/') + "\""));
 
         return exclude.Count == 0
-            ? Run(workingDirectory, $"diff {from} {until}")
-            : Run(workingDirectory, $"diff {from} {until} -- . {pathspec}");
+            ? Run(workingDirectory, $"diff --full-index {from} {until}")
+            : Run(workingDirectory, $"diff --full-index {from} {until} -- . {pathspec}");
     }
 
     /// <inheritdoc />
