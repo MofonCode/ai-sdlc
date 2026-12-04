@@ -1891,7 +1891,8 @@ neither credited nor blamed for another cycle's change (D-206). **The binary doe
 lock every process on the machine shares, and **runs the whole suite on the merged result**: a merge that conflicts, or
 that the suite fails, is undone. The suite is `dotnet build` then `dotnet test`, on the machine running the run, unless
 the solution names its own in `suite_command`; then that command runs it, wherever the command says, on the committed
-merge (D-242). The merge commit and that run are the run's **merge evidence**, kept in its folder, and
+merge (D-242). The merge commit and the summary of that run are the run's **merge evidence**, kept in its folder -- never
+the runner's own results files (D-243) -- and
 the pull-request check reads it -- every test any built cycle's plan named must pass there. **Every change a run's pull
 request makes outside `.sdlc/` belongs to a verified cycle**: it is in some built cycle's recorded change, and nothing
 changed after the last merge but what a merge of the integration branch brought.
@@ -2827,7 +2828,8 @@ placed in this checkout and not yet committed is not cited by a cycle planned wh
       series.json           its record: the approval setting, its list, its cycle buffer, each wave it
                             started and what that wave carried.
                             Written only by the binary, by `sdlc series start` and `sdlc series run`
-      merge/                the series' merge evidence: its last merge commit and the suite run on it (D-234)
+      merge/                the series' merge evidence: its last merge commit and the summary of the suite
+                            run on it (D-234, D-243)
       abandoned.md          why a person rejected the whole series; every cycle that exists only in the
                             series reads it as its own. A person's file (D-208)
   waves/                    one folder per wave, <id>/, committed on wave/<id> and reaching a series or the
@@ -2835,7 +2837,7 @@ placed in this checkout and not yet committed is not cited by a cycle planned wh
     <id>/
       wave.json             its record: its kind, its cycle buffer, what it took, and what it took out,
                             released, could not plan and the blockers it wrote. Written only by the binary
-      merge/                its merge evidence: its last merge commit and the suite run on it
+      merge/                its merge evidence: its last merge commit and the summary of the suite run on it
   successors/               the pieces of a slicing that wait on another's code, one file each,
                             <slug>.md: succeeds: -- or, for a blocker a wave wrote, blocks: (D-235) --
                             sliced_from:, an optional mirror:, then the
@@ -7871,6 +7873,29 @@ mentioned the command.
 nobody agreed to govern -- produces drafts on a local branch, which bind nothing until a person places them and
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
+
+### D-243 — A run's merge evidence keeps the summary of its suite run, never the runner's own results files
+
+**Governs:** §10.6
+
+**Amends D-234**, whose merge evidence copied the run's TRX files into the run's folder beside the summary.
+
+**Decision.** After a green merge the run's folder `merge/` holds the merge commit and the normalised summary of the
+suite run on it, and nothing else. The runner's results files are read for the verdict and the summary, then
+dropped with the scratch directory they were written to. The folder is replaced whole by each merge, so a results
+file an earlier release kept there is removed by the next one.
+
+**Why.** Nothing reads them: the pull-request check reads the summary, which holds every test and its outcome, and a
+merge whose suite failed is undone, so the only run kept is a green one with nothing in it to look into. And they are
+committed into a solution's tree, where a solution may refuse raw runner output -- a real one held a test failing on
+any tracked TRX file outside its evidence, so its series' first merge left every later build on the series' branch
+failing its evidence, a cycle with nothing wrong in it taken out each time. A cycle's own evidence keeps its TRX
+because a verify cites it and the solution's own evidence script decides what is committed; the merge evidence is the
+binary's, and it commits only what it reads.
+
+**Rejected.** *Keeping them uncommitted beside the record*: an ignored file the next machine never sees, kept for
+nobody. *Leaving it to each solution to exempt the folder*: every solution with such a rule finds out the way the first
+did, from a series that stops building.
 
 ### D-242 — A solution may name the command that runs its whole suite, and a merge into a run is checked by it
 
