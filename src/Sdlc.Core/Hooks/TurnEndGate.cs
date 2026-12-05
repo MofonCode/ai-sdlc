@@ -265,6 +265,8 @@ public static class TurnEndGate
         /// <para>So both questions this handler asks are about code, asked the same way. A rule that
         /// fires during normal work is a rule somebody switches off, and then the case it was for goes
         /// uncaught with it.</para>
+        /// <para>Object ids are compared at seven characters, because a patch recorded before patches carried
+        /// them in full has them as its clone shortened them (D-244).</para>
         /// </remarks>
         private static string CodeOnly(string patch)
         {
@@ -286,7 +288,7 @@ public static class TurnEndGate
                 }
             }
 
-            return kept.ToString().TrimEnd('\n');
+            return EvidenceDiff.Shortened(kept.ToString().TrimEnd('\n'), EvidenceDiff.ShortenedLengths[0]);
         }
     }
 }

@@ -632,6 +632,14 @@ public static class VerifyChain
                         break;
                     }
                 }
+
+                // A round recorded before the patch carried object ids in full hashed them as its own clone shortened
+                // them (D-244): nine characters on a working copy, eight on this check's clone, for the same commits.
+                if (!string.Equals(recorded, now, StringComparison.Ordinal)
+                    && await ShortenedReading(cycle, recorded, repository, root, cancellationToken).ConfigureAwait(false) is { } shortened)
+                {
+                    now = shortened;
+                }
             }
 
             checks.Add(latest.EvidenceSha256 is not { } judged
@@ -645,6 +653,43 @@ public static class VerifyChain
                     string.Equals(judged, now, StringComparison.Ordinal)
                         ? string.Create(CultureInfo.InvariantCulture, $"verify round {latest.Round} read evidence {ContentHash.Abbreviate(judged)}, which is what is recorded")
                         : string.Create(CultureInfo.InvariantCulture, $"verify round {latest.Round} read evidence {ContentHash.Abbreviate(judged)}, and what is recorded now is {ContentHash.Abbreviate(now ?? "nothing")}. Interrogate the verify again against this run.")));
+        }
+
+        /// <summary>
+        /// The recorded hash, when the evidence hashes to it with the patch's object ids cut to a length a clone
+        /// shortened them to, with or without the proofs' sources; otherwise null (D-244).
+        /// </summary>
+        private static async Task<string?> ShortenedReading(
+            Cycle cycle,
+            string recorded,
+            IRepository repository,
+            string root,
+            CancellationToken cancellationToken)
+        {
+            if (!EvidenceDiff.IsRebuilt(cycle))
+            {
+                return null;
+            }
+
+            foreach (bool withSources in new[] { true, false })
+            {
+                foreach (int length in EvidenceDiff.ShortenedLengths)
+                {
+                    if (await RecordRound.EvidenceHash(
+                            cycle,
+                            cancellationToken,
+                            repository: repository,
+                            root: root,
+                            withSources: withSources,
+                            shortenedTo: length).ConfigureAwait(false) is { } hash
+                        && string.Equals(recorded, hash, StringComparison.Ordinal))
+                    {
+                        return hash;
+                    }
+                }
+            }
+
+            return null;
         }
 
         /// <summary>

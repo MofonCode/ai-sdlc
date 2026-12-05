@@ -504,7 +504,8 @@ git and published by the pipeline, the trx to the platform's test tab.
 
 **The patch is rebuilt, not committed** (D-124). `sdlc evidence` refuses uncommitted code outside `.sdlc/`,
 records the build's commit as `head.sha`, and writes `diff.patch` from `base..head` for the verify to read.
-The evidence hash covers that rebuilt diff, so `verify-chain` checks it from git on a clean checkout. **In a run, the
+The evidence hash covers that rebuilt diff, so `verify-chain` checks it from git on a clean checkout. The diff carries
+object ids in full, so it is the same bytes on every clone (D-244). **In a run, the
 base is the cycle before** (D-206): on `wave/<id>` or `series/<id>` a cycle's base is the head the previous cycle on
 that branch recorded, so its diff and its coverage are its own and not the run's. A cycle recorded again keeps its
 base, and a merge of the integration branch taken in after it is measured out, from both commits recorded.
@@ -7874,6 +7875,32 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
+### D-244 — The patch a verify judged carries object ids in full, so every clone rebuilds the same bytes
+
+**Governs:** §4.5
+
+**Amends D-124**, whose rebuilt patch was `git diff` as git writes it by default.
+
+**Decision.** Every patch the binary takes from git -- `diff.patch`, the one the evidence hash covers, and the one the
+turn-end check compares with the working tree -- is asked for with `--full-index`, so each `index` line names both
+blobs by their whole ids. A verify round recorded before hashed the patch with the ids its own clone shortened them
+to, so `verify-chain` also reads the evidence with them cut to every length git shortens to, seven to sixteen, with
+and without the proofs' sources, and accepts the round that matches one. The turn-end check compares ids at seven
+characters, so a patch recorded before still compares equal to the working tree.
+
+**Why.** Git shortens the ids on an `index` line to a length it picks from how many objects the clone holds. One
+cycle's verify was recorded on a working copy of about 66,000 objects, which wrote nine characters; the
+pull-request check's fresh clone wrote eight. The same two commits rebuilt a different patch, the hash differed, and
+the chain refused a pull request with 511 tests passing on Linux, telling the person to interrogate a verify against
+evidence that had not changed. Every cycle verified on a working copy bigger or smaller than the check's clone was
+exposed, and which ones failed moved as either repository grew. Ids in full depend on nothing but the commits.
+
+**Rejected.** *Dropping the `index` lines before hashing*: for a binary file the line is the only trace of what
+changed, and a hash that cannot see one binary file replaced by another is evidence that misses a change. *A fixed
+`--abbrev`*: git lengthens an id past it wherever a shorter one names two objects, which again depends on the clone.
+*Pinning `core.abbrev` in the pipeline*: it would mend one check and leave every other place the hash is taken,
+on whatever machine took it, free to disagree.
+
 ### D-243 — A run's merge evidence keeps the summary of its suite run, never the runner's own results files
 
 **Governs:** §10.6
@@ -12432,6 +12459,8 @@ builds from the same base, alone, into a pull request of its own, and the factor
 **Governs:** §4.5, §16
 
 **Amended by D-168.** The files a proof rests on outside the change are rebuilt beside the patch, the same way.
+
+**Amended by D-244.** The patch carries object ids in full, so it is rebuilt the same on every clone.
 
 **Extends D-92:** that entry took the build log and the runner's output out of git and kept `tests.json`,
 `base.sha` and the chain committed. The patch joins the log: `diff.patch` is a working file, written for the

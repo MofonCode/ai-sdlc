@@ -217,6 +217,10 @@ public static class RecordRound
     /// </param>
     /// <param name="root">The repository's root, for <paramref name="repository"/>.</param>
     /// <param name="withSources">Whether to include the files the proofs rest on outside the change, as rounds recorded before 0.46.0 did not (D-168).</param>
+    /// <param name="shortenedTo">
+    /// The length the rebuilt patch's object ids are cut to, as a clone shortened them before patches carried them
+    /// in full (D-244); null hashes them in full.
+    /// </param>
     /// <returns>The hash, or null when nothing has been recorded.</returns>
     public static async Task<string?> EvidenceHash(
         Cycle cycle,
@@ -225,7 +229,8 @@ public static class RecordRound
         IRepository? repository = null,
         string? root = null,
         bool withCoverage = true,
-        bool withSources = true)
+        bool withSources = true,
+        int? shortenedTo = null)
     {
         ArgumentNullException.ThrowIfNull(cycle);
 
@@ -246,7 +251,8 @@ public static class RecordRound
             {
                 if (await EvidenceDiff.Rebuild(cycle, repository, root, cancellationToken).ConfigureAwait(false) is { } rebuilt)
                 {
-                    listing.Append(name).Append(' ').Append(ContentHash.Of(rebuilt)).Append('\n');
+                    string patch = shortenedTo is { } length ? EvidenceDiff.Shortened(rebuilt, length) : rebuilt;
+                    listing.Append(name).Append(' ').Append(ContentHash.Of(patch)).Append('\n');
                 }
 
                 continue;

@@ -538,6 +538,40 @@ public sealed class VerifyChainTests
     }
 
     [TestMethod]
+    [DataRow(8, true, DisplayName = "eight characters, as the pull-request check's clone shortened them")]
+    [DataRow(9, true, DisplayName = "nine characters, as a working copy shortened them")]
+    [DataRow(9, false, DisplayName = "nine characters, from before the proofs' sources joined the hash")]
+    public async Task A_round_over_a_patch_whose_object_ids_its_clone_shortened_still_holds(int length, bool withSources)
+    {
+        // D-244. The patch now carries object ids in full. A round recorded before hashed them as its own clone
+        // shortened them, which depends on how many objects that clone held, so it is recomputed at each length.
+        using CycleWorkspace workspace = Sound();
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Cycle.EvidenceDirectory, Sdlc.Core.Evidence.RecordEvidence.BaseFileName), "base\n");
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Cycle.EvidenceDirectory, Sdlc.Core.Evidence.RecordEvidence.HeadFileName), "head\n");
+        FakeRepository repository = new()
+        {
+            CommittedPatch = "diff --git a/src/Thing.cs b/src/Thing.cs\nindex 1234567890" + new string('a', 30) + "..fedcba9876" + new string('b', 30) + " 100644\n",
+        };
+
+        string? judged = await Sdlc.Core.Findings.RecordRound.EvidenceHash(
+            workspace.Cycle,
+            CancellationToken.None,
+            repository: repository,
+            root: workspace.Root,
+            withSources: withSources,
+            shortenedTo: length);
+        WriteVerifyRound(workspace, judged!);
+        VerifyChain.ChainCheck read = (await Check(workspace, repository, ["src/Thing.cs"]))
+            .Checks.Single(check => check.Name == "the verify was judged against this evidence");
+        Assert.IsTrue(read.Passed, read.Detail);
+
+        repository.CommittedPatch = repository.CommittedPatch.Replace("index 1234567", "index 7654321", StringComparison.Ordinal);
+        read = (await Check(workspace, repository, ["src/Thing.cs"]))
+            .Checks.Single(check => check.Name == "the verify was judged against this evidence");
+        Assert.IsFalse(read.Passed, "A patch that differs inside the shortened ids is another change: " + read.Detail);
+    }
+
+    [TestMethod]
     public async Task A_round_over_another_run_still_fails_under_either_reading()
     {
         using CycleWorkspace workspace = Sound();
