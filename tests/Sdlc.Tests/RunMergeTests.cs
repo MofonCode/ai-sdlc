@@ -224,6 +224,37 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_cycle_the_wave_could_not_plan_leaves_its_branch_for_a_plan_branch_of_its_own()
+    {
+        // D-246: a cycle stopped in planning waits for a person. Left on the run's branch it holds the run's pull request
+        // shut, because a cycle there with no plan has nothing to be admitted as.
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Successors("chart");
+        string integration = scratch.Git("rev-parse development").Trim();
+        var processes = new Processes(planAs: First, stopPlanning: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes);
+
+        string plan = "cycle/" + First + "/plan";
+        Assert.AreEqual(RunWave.StoppedState, ran.Items.Single().State);
+        StringAssert.Contains(ran.Record.Stopped.Single().Reason, "moved to " + plan);
+        Assert.AreEqual(0, processes.Builds, "Nothing it could not plan is built.");
+        Assert.IsFalse(Directory.Exists(Path.Combine(scratch.Root, ".sdlc", "cycles", First)), "The wave's working copy no longer holds it.");
+        Assert.AreEqual(string.Empty, scratch.Git("ls-tree -r --name-only wave/" + Run + " -- .sdlc/cycles/" + First).Trim(), "The wave's branch no longer holds it.");
+        StringAssert.Contains(scratch.Git("show " + plan + ":.sdlc/cycles/" + First + "/intent.md"), "lead: successor:chart", "Its plan branch holds what was planned.");
+        Assert.AreEqual(integration, scratch.Git("rev-parse " + plan + "~1").Trim(), "Its plan branch is cut from the integration branch, carrying nothing of the run's.");
+
+        // What succeeds it still finds it, on its plan branch, rather than naming a slug that is nowhere.
+        scratch.Commit(".sdlc/successors/after.md", "---\nsucceeds: successor:chart\n---\n\n# After\n\n## Outcome\n\nAfter.\n\n## Why\n\nIt follows.\n");
+        using var gate = Gate.For(scratch.Root);
+        Result<ReadSuccessors.Response> read = await gate.Send<ReadSuccessors.Query, ReadSuccessors.Response>(new ReadSuccessors.Query());
+        Assert.IsTrue(read.IsSuccess, string.Join("; ", read.Errors.Select(e => e.Message)));
+        ReadSuccessors.Wait wait = read.Value.Successors.Single(s => s.Successor.Slug == "after").Waits.Single();
+        Assert.AreEqual(First, wait.Cycle?.ToString());
+        Assert.AreEqual(WaitState.Open, wait.State);
+    }
+
+    [TestMethod]
     public async Task A_cycle_that_passed_on_its_branch_before_the_wave_stopped_is_merged_without_building_again()
     {
         using var scratch = Scratch.Create("wave/" + Run);
@@ -529,7 +560,7 @@ public sealed class RunMergeTests
     /// cycle on a blocker, as <c>sdlc wave defer</c> would, when told to; planning a successor opens its cycle and writes
     /// its plan, when told which cycle; anything else does nothing.
     /// </summary>
-    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null) : IAgentProcess
+    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false) : IAgentProcess
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> prompts = new();
         private int running;
@@ -559,7 +590,12 @@ public sealed class RunMergeTests
             {
                 string slug = prompt[(prompt.IndexOf("--item successor:", StringComparison.Ordinal) + "--item successor:".Length)..].Trim();
                 Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + planAs + "/intent.md", "---\nlead: successor:" + slug + "\n---\n\n# intent\n");
-                Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + planAs + "/plan.md", "# plan\n");
+
+                if (!stopPlanning)
+                {
+                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + planAs + "/plan.md", "# plan\n");
+                }
+
                 return new AgentExit(0, false, null);
             }
 

@@ -9,6 +9,27 @@ Why each change was made is `CONCEPT.md`'s, cited here by decision id rather tha
 number moves is in [`AGENTS.md`](AGENTS.md), under Releasing: a **minor** is where a change that can make a
 cycle block, or changes what a person or a stage writes, is announced.
 
+## 0.64
+
+**A series whose finished work merged can open its pull request.** A real series of five waves merged its finished
+cycles and was then refused its pull request on two counts, neither about the work it carried:
+
+- **A file claimed after the fact** (D-245). A cycle built in the first wave changed a file its plan had not listed, and
+  recorded that as a deviation. Two waves later another item's plan named the same file and was parked unbuilt. The
+  pull-request check held the merged cycle to that later plan: *two cycles changing one file is a conflict*. Now, once a
+  cycle is verified, only a plan first judged before its latest verify claims against it. A plan judged after was
+  written on code that already held the change, so the file is that later cycle's to plan around.
+- **Cycles stopped in planning** (D-246). Each item a wave could not plan waits for a person, but its intent and spec
+  stayed on the run's branch, and the check refused each one as a chain with no plan. Now the wave moves the cycle's
+  folder to `cycle/<id>/plan`, cut from the integration branch and pushed, and removes it from the run's branch. The
+  stop's warning says where it went. `sdlc successors` reads the lead of a cycle that is only on its plan branch, so a
+  successor that waits on it still finds it.
+
+**What moving to it asks.** A person picks up a cycle a series could not plan from its plan branch: `sdlc branch <id>
+plan`, carry its planning on there, and its plan reaches the integration branch by its own pull request. A run
+already in progress keeps the stopped cycles it committed before the move; take them off its branch by hand, as
+before. It is a minor because where a stopped cycle's documents live, and so where a person resumes it, changed.
+
 ## 0.63
 
 **A solution may name the command that runs its whole suite, and a merge into a run is checked by it** (D-242). Since

@@ -163,8 +163,10 @@ internal static class Usage
                                      undone. A cycle that stops is judged once under approval: none
                                      -- a blocker it needs written and the cycle parked, then
                                      nothing more starts, what runs finishes and the wave closes --
-                                     or taken out, its branch pushed. Then, unless --no-pr, the
-                                     wave's one pull request. A usage limit or a failed service is
+                                     or taken out, its branch pushed. An item it could not plan
+                                     waits for a person on cycle/<id>/plan, cut from the
+                                     integration branch and pushed, never on the wave's branch.
+                                     Then, unless --no-pr, the wave's one pull request. A usage limit or a failed service is
                                      waited out and the step run again; a host no wait mends stops
                                      the wave partway. Each event goes to standard error and to
                                      .sdlc/logs/wave-<id>.log in the main checkout, each WARNING

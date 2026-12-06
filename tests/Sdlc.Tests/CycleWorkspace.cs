@@ -452,6 +452,7 @@ internal sealed class CycleWorkspace : IDisposable
     /// round with no conflict looks like, and the normal case.
     /// </param>
     /// <param name="release">The release that wrote the round, or null to omit it, as a round from before D-131.</param>
+    /// <param name="at">When the round was recorded, or null for the fixed time every fixture shares.</param>
     public void WriteRound(
         ArtifactKind kind,
         int round,
@@ -459,7 +460,8 @@ internal sealed class CycleWorkspace : IDisposable
         string? upstream = null,
         string? conflicts = null,
         string? release = null,
-        string? subject = null)
+        string? subject = null,
+        string? at = null)
     {
         Directory.CreateDirectory(Cycle.FindingsDirectory);
 
@@ -481,7 +483,7 @@ internal sealed class CycleWorkspace : IDisposable
                     "cycle": "{{Cycle.Id}}",
                     "artifact": "{{Cycle.NameOf(kind)}}.md",
                     {{recorded}}
-                    "interrogated_at": "2026-10-01T10:00:00Z",
+                    "interrogated_at": "{{at ?? "2026-10-01T10:00:00Z"}}",
                     "round": {{round}},
                     {{(release is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"\"release\": \"{release}\","))}}
                     {{(subject is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"\"subject_sha256\": \"{subject}\","))}}

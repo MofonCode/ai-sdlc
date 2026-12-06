@@ -135,6 +135,11 @@ ready is built by the next run you start**: under `approval: required` the sitre
 through you; under `approval: none` the series plans them itself. A cycle waiting on another builds once that one
 has merged, or within a series once it passed on the series' branch.
 
+**An item the series could not plan is on a branch of its own.** It waits for a person -- a criterion its plan cannot
+meet as written, a behaviour nobody has seen -- and the warning that stopped it names `cycle/<id>/plan`, cut from
+`development` with what was planned so far (D-246). Answer its question there: `sdlc branch <id> plan`, carry its
+planning on, and admit the plan by its own pull request. The series' pull request never carries it.
+
 ## Operate: production's errors as leads
 
 Declare where production's errors are, in `solution.md` — a person's file, so through `sdlc draft solution`

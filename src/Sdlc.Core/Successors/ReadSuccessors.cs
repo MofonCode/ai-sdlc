@@ -283,6 +283,43 @@ public static class ReadSuccessors
         return started.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<CycleId>)[.. pair.Value.Order()], StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// Adds every slug led by a cycle that is not here and waits on its own plan branch: one a run could not plan, and
+    /// carried off its branch (D-246). The successor's file went when the cycle started it, so without this whatever
+    /// succeeds it would name a slug that is nowhere.
+    /// </summary>
+    private static void StartedOnPlanBranches(string root, IRepository repository, Dictionary<string, CycleId> started)
+    {
+        const string Remote = "origin/";
+
+        foreach (string name in repository.Branches(root, CycleId.BranchPrefix))
+        {
+            string local = name.StartsWith(Remote, StringComparison.Ordinal) ? name[Remote.Length..] : name;
+
+            if (!CycleBranch.TryParse(local, out CycleBranch? branch) || branch.Kind != CycleBranchKind.Plan || new Cycle(branch.Id, root).Exists)
+            {
+                continue;
+            }
+
+            string folder = string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, branch.Id.ToString()) + "/";
+            string intent = folder + Cycle.FileNameOf(ArtifactKind.Intent);
+
+            if (repository.ReadAt(root, name, intent) is not { } text || repository.PathExistsAt(root, name, folder + "abandoned.md"))
+            {
+                continue;
+            }
+
+            Result<FrontmatterDocument> split = Frontmatter.Read(text, intent);
+
+            if (split.IsSuccess
+                && Frontmatter.Key(split.Value.Yaml, "lead") is { } lead
+                && lead.StartsWith(SuccessorReference.Prefix, StringComparison.Ordinal))
+            {
+                started.TryAdd(lead[SuccessorReference.Prefix.Length..].Trim(), branch.Id);
+            }
+        }
+    }
+
     private sealed class Handler(SolutionRoot solution, IRepository repository) : IRequestHandler<Query, Response>
     {
         public async Task<Result<Response>> Handle(Query request, CancellationToken cancellationToken)
@@ -346,6 +383,12 @@ public static class ReadSuccessors
             }
 
             Dictionary<string, CycleId> started = await Started(root, cancellationToken).ConfigureAwait(false);
+
+            if (repo)
+            {
+                StartedOnPlanBranches(root, repository, started);
+            }
+
             Records records = new(root, at, repo ? repository : null, integration);
 
             List<IReadOnlyList<string>> loops = Loops(read, started);

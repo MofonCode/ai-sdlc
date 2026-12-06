@@ -6,6 +6,7 @@ using Sdlc.Core.Approvals;
 using Sdlc.Core.Artifacts;
 using Sdlc.Core.Cycles;
 using Sdlc.Core.Evidence;
+using Sdlc.Core.Findings;
 using Sdlc.Core.Solutions;
 using Sdlc.Core.Successors;
 
@@ -278,10 +279,15 @@ public static class CycleDeviations
         return problems;
     }
 
-    // The files every other open cycle's plan declares: not abandoned and not yet verified.
+    // The files every other open cycle's plan declares: not abandoned and not yet verified. Once this cycle is verified,
+    // a plan first judged after that verify does not claim against it (D-245): it was written on code that already held
+    // the change, so the file is the later cycle's to plan around, and the two were never in flight together.
     private static async Task<List<(CycleId Cycle, IReadOnlySet<string> Files)>> Claims(Cycle cycle, CancellationToken cancellationToken)
     {
         List<(CycleId, IReadOnlySet<string>)> claims = [];
+        DateTimeOffset? verified = await JudgedAt(cycle, ArtifactKind.Verify, cancellationToken).ConfigureAwait(false) is { Count: > 0 } verifies
+            ? verifies.Max()
+            : null;
 
         foreach (Cycle other in CycleIndex.All(cycle.SolutionRoot))
         {
@@ -292,11 +298,26 @@ public static class CycleDeviations
                 continue;
             }
 
+            if (verified is { } at
+                && await JudgedAt(other, ArtifactKind.Plan, cancellationToken).ConfigureAwait(false) is { Count: > 0 } planned
+                && planned.Min() > at)
+            {
+                continue;
+            }
+
             IReadOnlyList<string> files = DeclaredFiles.Read(await File.ReadAllTextAsync(plan, cancellationToken).ConfigureAwait(false));
             claims.Add((other.Id, new HashSet<string>(files, StringComparer.OrdinalIgnoreCase)));
         }
 
         return claims;
+    }
+
+    // When each round of one of a cycle's documents was recorded; empty when none records a time.
+    private static async Task<List<DateTimeOffset>> JudgedAt(Cycle cycle, ArtifactKind kind, CancellationToken cancellationToken)
+    {
+        Result<IReadOnlyList<FindingsRound>> history = await FindingsReader.ReadHistory(cycle, kind, cancellationToken).ConfigureAwait(false);
+
+        return [.. (history.ValueOrDefault ?? []).Select(round => round.InterrogatedAt).OfType<DateTimeOffset>()];
     }
 
     private static List<DeviationCircle> Circles(List<DeviationState> states) =>
