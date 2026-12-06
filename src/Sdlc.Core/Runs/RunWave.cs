@@ -566,6 +566,12 @@ public static class RunWave
                 if (state is NotStartedState or SeriesStatus.BeingPlanned || step.Failure is not null)
                 {
                     string reason = Reason(step.Failure, step.Said) ?? "its planning ended without a plan.";
+
+                    if (item?.Cycle is { } named && CycleId.TryParse(named, out CycleId? planned))
+                    {
+                        reason += " " + await CarryOff(planned.Value, record.Id, branch, cancellationToken).ConfigureAwait(false);
+                    }
+
                     request.Progress.Warning(step.Key + " could not be planned and waits for a person: " + reason);
                     record = record with { Stopped = [.. record.Stopped, new Stopped(step.Key, reason)] };
                     await Save(record, "stopped " + step.Key, cancellationToken).ConfigureAwait(false);
@@ -630,6 +636,75 @@ public static class RunWave
             await Save(record, "takes out " + step.Key, cancellationToken).ConfigureAwait(false);
             request.Progress.Warning(step.Detail + " Taken out.");
             return (record, false, null);
+        }
+
+        /// <summary>
+        /// Moves a cycle the wave could not plan off the wave's branch, onto <c>cycle/&lt;id&gt;/plan</c> cut from the
+        /// integration branch, and pushes it (D-246). The run's pull request then carries only cycles it finished, and a
+        /// person picks the cycle up where its planning stopped. Said, never refused: a cycle that cannot be moved stays,
+        /// and the run's pull request names it.
+        /// </summary>
+        private async Task<string> CarryOff(CycleId id, string wave, string branch, CancellationToken cancellationToken)
+        {
+            string root = solution.Path;
+            Cycle cycle = new(id, root);
+
+            if (!cycle.Exists)
+            {
+                return "No folder was opened for it.";
+            }
+
+            string folder = string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, id.ToString());
+            string plan = id.BranchName(CycleBranchKind.Plan);
+            string integration = await SolutionDocument.IntegrationBranchOf(root, cancellationToken).ConfigureAwait(false);
+            string? from = new[] { "origin/" + integration, integration }.FirstOrDefault(name => repository.RefExists(root, name));
+
+            // A cycle the integration branch already holds is not the run's to take away: removing it here would delete it there.
+            string? stays = from is null ? string.Create(CultureInfo.InvariantCulture, $"there is no {integration} branch to cut its own branch from")
+                : repository.PathExistsAt(root, from, folder + "/" + Cycle.FileNameOf(ArtifactKind.Intent)) ? string.Create(CultureInfo.InvariantCulture, $"{integration} already holds it")
+                : repository.RefExists(root, plan) || repository.RefExists(root, "origin/" + plan) ? string.Create(CultureInfo.InvariantCulture, $"{plan} already exists")
+                : null;
+
+            if (stays is not null)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"Its documents stay on {branch}, because {stays}; the run's pull request will name it.");
+            }
+
+            string place = Path.GetFullPath(Path.Combine(root, RunBranch.WorktreePath(root, RunKind.Wave, wave) + "-" + id));
+            (int opened, string said) = await LongProcess.Git(root, cancellationToken, "worktree", "add", "--no-track", "-b", plan, place, from!).ConfigureAwait(false);
+
+            if (opened != 0)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"Its documents stay on {branch}, because {plan} could not be opened: {said.Trim()}");
+            }
+
+            bool carried;
+
+            try
+            {
+                await LongProcess.Git(place, cancellationToken, "checkout", branch, "--", folder).ConfigureAwait(false);
+                carried = await RunGit.Commit(place, string.Create(CultureInfo.InvariantCulture, $"Cycle {id}: what wave {wave} planned before it stopped"), cancellationToken, folder).ConfigureAwait(false);
+            }
+            finally
+            {
+                await LongProcess.Git(root, cancellationToken, "worktree", "remove", "--force", place).ConfigureAwait(false);
+            }
+
+            if (!carried)
+            {
+                await LongProcess.Git(root, cancellationToken, "branch", "-D", plan).ConfigureAwait(false);
+                return string.Create(CultureInfo.InvariantCulture, $"Its documents stay on {branch}, because nothing of them could be committed to {plan}.");
+            }
+
+            bool pushed = await RunGit.Push(root, plan, cancellationToken).ConfigureAwait(false);
+            await LongProcess.Git(root, cancellationToken, "rm", "-r", "-q", "--", folder).ConfigureAwait(false);
+
+            if (Directory.Exists(cycle.Directory))
+            {
+                Directory.Delete(cycle.Directory, recursive: true);
+            }
+
+            return string.Create(CultureInfo.InvariantCulture, $"Its documents moved to {plan}{(pushed ? ", pushed" : string.Empty)}: carry its planning on there.");
         }
 
         /// <summary>

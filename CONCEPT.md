@@ -1931,7 +1931,9 @@ series' record too, so a status and the pull request lead with it; on a pipeline
 process its host would not run** -- a usage limit, a failed service, one that exited failing having done nothing -- is
 never a verdict on its item: the wave waits, to the limit's reset when the host names it, and runs the step again; a
 host no wait mends stops the wave partway. **An item stops once in a series**: one a wave could not plan waits for a
-person, and no later wave is handed it.
+person, and no later wave is handed it. **Its cycle leaves the run's branch** (D-246): what was planned moves to
+`cycle/<id>/plan`, cut from the integration branch and pushed, where a person carries its planning on, so the run's
+pull request carries only cycles it finished.
 
 **The series is the unit a person accepts or rejects**, at its one pull request, and the report names what depends
 on what so the cost of reverting part of it can be seen. A rejected series is abandoned in one step:
@@ -2442,7 +2444,9 @@ implies.
   a spec and a plan and not a verify (§4.3)
 - the outcome in `verify.md` is `pass`
 - **the deviations are sound** — none misquotes the approved text, takes a file another cycle claims, or narrows a
-  criterion — and none waits on an answer, because merging the pull request is what accepts them (D-179, D-181)
+  criterion — and none waits on an answer, because merging the pull request is what accepts them (D-179, D-181). Once
+  the cycle is verified, only a plan first judged before its verify claims against it: one judged after was written
+  on code that already held the change (D-245)
 - the change's added lines are at least 70% covered, and a codebase under the solution's floor has not fallen
   below its baseline (D-103, D-157)
 - **no round was written by a local build, and the solution pins none** — the admission check asks this too,
@@ -7874,6 +7878,60 @@ mentioned the command.
 nobody agreed to govern -- produces drafts on a local branch, which bind nothing until a person places them and
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
+
+### D-246 — A cycle a wave could not plan leaves the run's branch for a plan branch of its own
+
+**Governs:** §10.6
+
+**Extends D-239**, whose stopped item waited for a person on the run's branch.
+
+**Decision.** When a wave stops an item in planning and the item has a cycle, the binary moves the cycle's folder off
+the wave's branch: it cuts `cycle/<id>/plan` from the integration branch, commits the folder there as the wave left it,
+pushes it, and removes the folder from the wave in the same commit that records the stop. The stop's reason says
+where it went. A cycle the integration branch already holds stays, because removing it from the run would delete it
+from the integration branch when the run merges; so does one whose plan branch already exists, or one the branch could
+not be cut for, and the run's pull request names it as before. The successor's file went when the cycle started it, so
+`sdlc successors` also reads the lead of every cycle that is only on its plan branch: whatever succeeds it still finds
+it, and finds it not merged. And `sdlc branch <id> plan` carries on a plan branch that is only on origin, as a
+factory's agent leaves it, rather than cutting it again from the integration branch.
+
+**Why.** A series stops an item in planning by design -- a criterion the plan cannot meet as written, a behaviour
+nobody has seen, a usage limit mid-plan -- and each waits for a person. But the wave had already committed its intent
+and spec to the run's branch, and the run's pull-request check admits only a built cycle, a planned and approved one,
+or an abandoned one. A real series of five waves ended with five such cycles on its branch, each refused "the chain is
+complete" and "the gate is satisfied", so the series that merged its finished work could not open its pull request
+until somebody removed them by hand. A plan branch is where an unadmitted plan already lives (D-83), so the person
+picks the cycle up where it stopped and its plan reaches the integration branch by its own pull request.
+
+**Rejected.** *Admitting a stopped cycle at the run's pull request as a record, as an abandoned one is (D-146)*: it puts
+half-planned cycles on the integration branch, where planning does not happen (D-144), and a later run would take the
+item up there and stop on the same question. *Planning every item off the wave's branch and merging only a plan that
+passed*: the same outcome for a much larger change to how a wave plans, and a parked cycle still needs its documents
+on the branch it builds from. *A branch named for the wave*: the person resumes a cycle, not a wave, and `sdlc branch
+<id> plan` already finds `cycle/<id>/plan`.
+
+### D-245 — A verified cycle's deviation is held only to the plans that existed before its verify
+
+**Governs:** §13
+
+**Narrows D-156**, whose deviation never takes a file another open cycle claims.
+
+**Decision.** A deviation that adds a file another open cycle's plan declares is still a conflict. Once the deviating
+cycle has a verify round, a plan whose first round is later than that cycle's latest verify round does not count: that
+plan was written on code that already held the change, so the file is the later cycle's to plan around. A plan with no
+round counts, as before, and a cycle with no verify round is held to every open plan, as before.
+
+**Why.** The check was asked again at every later moment, so a plan written after a cycle merged reached back and
+refused it. In a real series, a cycle built in the first wave changed a test file its plan had not listed, recorded
+it as a deviation, verified and merged. Two waves later another item's plan named the same file and was then parked
+unbuilt. At the series' pull request the merged cycle was refused -- "two cycles changing one file is a conflict" --
+over a claim made after it was finished, by a cycle that might never be built. The rule exists for two cycles in
+flight together, and those overlap only while the earlier one is still being built.
+
+**Rejected.** *Judging the claim once, at the verify, and never again*: it would pass two cycles that were in flight
+together and only meet when two waves' branches are merged. *Comparing commit times in git*: the rounds already record
+when each document was judged, on every clone the same, and reading them keeps the check a read of the records.
+*Removing the later cycle from the run*: it mends one run by hand and leaves the next to fail the same way.
 
 ### D-244 — The patch a verify judged carries object ids in full, so every clone rebuilds the same bytes
 

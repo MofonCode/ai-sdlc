@@ -106,6 +106,20 @@ public sealed class StartBranchTests
     }
 
     [TestMethod]
+    public async Task A_plan_branch_only_on_origin_is_carried_on_rather_than_cut_again()
+    {
+        // D-246: a series' agent pushes a cycle it could not plan to its plan branch, and the person's clone has it only
+        // as origin's. Cut again from the integration branch, what was planned would be left behind.
+        FakeRepository git = new();
+        git.Refs.Add("origin/development");
+        git.Refs.Add("origin/cycle/" + Id + "/plan");
+
+        StartBranch.Response start = await Ask(git, CycleBranchKind.Plan);
+
+        Assert.AreEqual("git switch cycle/" + Id + "/plan", start.Command);
+    }
+
+    [TestMethod]
     public async Task A_build_whose_plan_is_nowhere_is_refused_with_where_it_looked()
     {
         Result<StartBranch.Response> result = await Send(new FakeRepository(), CycleBranchKind.Build);

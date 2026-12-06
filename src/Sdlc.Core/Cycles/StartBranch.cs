@@ -178,6 +178,13 @@ public static class StartBranch
                 return Result.Ok(new Response(branch, "git switch " + branch, branch + " already exists, so the work carries on there."));
             }
 
+            // A plan branch somebody else pushed -- a series' wave, carrying off a cycle it could not plan (D-246) -- is
+            // carried on from origin's copy, which 'git switch' tracks, rather than cut again and left behind.
+            if (request.Kind == CycleBranchKind.Plan && repository.RefExists(root, "origin/" + branch))
+            {
+                return Result.Ok(new Response(branch, "git switch " + branch, branch + " is on origin, so the work carries on there."));
+            }
+
             string plan = string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, request.Id.ToString(), Cycle.FileNameOf(ArtifactKind.Plan));
 
             switch (request.Kind)

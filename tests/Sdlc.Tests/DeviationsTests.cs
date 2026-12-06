@@ -293,6 +293,25 @@ public sealed class DeviationsTests
     }
 
     [TestMethod]
+    [DataRow("2026-10-02T09:00:00Z", false, DisplayName = "planned after the verify: built on the change, no claim")]
+    [DataRow("2026-09-30T09:00:00Z", true, DisplayName = "planned before the verify: in flight together, a claim")]
+    public async Task A_verified_cycle_is_held_only_to_plans_judged_before_its_verify(string planned, bool conflict)
+    {
+        // D-245: a merged cycle's deviation, and a plan a later wave wrote on top of it, are two cycles in sequence. Only
+        // a plan that existed while this cycle was still being built could have been in flight with it.
+        using CycleWorkspace workspace = Approved();
+        workspace.WriteRound(ArtifactKind.Verify, 1, findings: string.Empty, at: "2026-10-01T10:00:00Z");
+        using CycleWorkspace other = workspace.Beside("20260930_0900_00");
+        CycleWorkspace.WriteRaw(other.Cycle.PathOf(ArtifactKind.Plan), "# plan\n\n## Files\n\n| File | Change |\n|---|---|\n| `src/StreamSocket.cs` | changed |\n");
+        other.WriteRound(ArtifactKind.Plan, 1, findings: string.Empty, upstream: new string('a', 64), at: planned);
+        WriteDeviations(workspace, Entry("DEV_01", files: "Files: `src/StreamSocket.cs`"));
+
+        DeviationsState state = await CycleDeviations.Read(workspace.Cycle, CancellationToken.None);
+
+        Assert.AreEqual(conflict, state.Problems.Any(problem => problem.Contains("has claimed", StringComparison.Ordinal)), string.Join("; ", state.Problems));
+    }
+
+    [TestMethod]
     public async Task An_accepted_narrowing_needs_its_successor_written()
     {
         using CycleWorkspace workspace = Approved();

@@ -85,7 +85,8 @@ sdlc series status <id>
 ```
 
 verbatim -- what needs attention first, then each wave, what kind it was, each item and where it stands, the blockers it
-found, what it took out with the branch its work is on, and what needs a person -- and the pull request's link. **Close with one plain offer**:
+found, what it took out with the branch its work is on, and what needs a person, each item it could not plan with the
+`cycle/<id>/plan` branch its documents moved to -- and the pull request's link. **Close with one plain offer**:
 *review the pull request -- merging accepts the whole series, report and all; to change anything in it, say what
 instead* (`/sdlc:remediate`), naming the cycle. **Rejecting it is one step**: `sdlc draft abandon --series <id>` prints
 the record a person places to stop every cycle that exists only in the series, with their reason; an approved cycle
