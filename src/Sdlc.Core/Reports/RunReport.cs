@@ -280,6 +280,7 @@ public static class RunReport
     {
         SeriesItemKind.Successor => "successor:" + item.Ref,
         SeriesItemKind.Parked => item.Ref + " (parked)",
+        SeriesItemKind.Planned => item.Ref + " (planned, carried)",
         _ => item.Ref + " (approved)",
     };
 

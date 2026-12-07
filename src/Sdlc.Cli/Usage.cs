@@ -211,7 +211,10 @@ internal static class Usage
                                      carried into the record and push; and start the next, until a
                                      wave takes nothing. Then take in the integration branch if it
                                      moved, tested the same way, and start /sdlc:pr --run. An item
-                                     a wave could not plan is handed to no later wave. Each event
+                                     a wave could not plan is handed to no later wave. Under
+                                     approval: none each wave also builds the series' cycles
+                                     planned and never merged; one taken out twice stays out
+                                     (D-247). Each event
                                      goes to standard error and to .sdlc/logs/series-<id>.log in
                                      the main checkout, each WARNING and ERROR marked; on a
                                      pipeline each is raised as its annotation too. Exits non-zero

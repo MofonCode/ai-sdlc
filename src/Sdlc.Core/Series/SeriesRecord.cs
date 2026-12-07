@@ -20,6 +20,12 @@ public enum SeriesItemKind
 
     /// <summary>A cycle a person approved and nothing has built, under <c>approval: required</c>.</summary>
     Approved,
+
+    /// <summary>
+    /// A cycle of the series planned on its branch that no wave merged -- left planned, or taken out of a wave once -- carried
+    /// into the next wave unasked, under <c>approval: none</c> (D-247).
+    /// </summary>
+    Planned,
 }
 
 /// <summary>One thing a wave took, and the cycle it became once there was one.</summary>

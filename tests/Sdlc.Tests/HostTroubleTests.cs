@@ -37,6 +37,21 @@ public sealed class HostTroubleTests
     }
 
     [TestMethod]
+    public void A_limit_named_for_its_kind_is_a_limit_and_waits_for_its_reset()
+    {
+        // The host's own words in a real series: read as a failure, they were retried six times and the wave stopped.
+        var session = HostTrouble.Of(
+            new AgentExit(1, false, "claude exited 1 and said nothing.") { Said = "You've hit your session limit · resets 3:30am (America/New_York)" },
+            didNothing: true,
+            Now);
+
+        Assert.IsNotNull(session);
+        Assert.AreEqual(HostTroubleKind.Limit, session.Kind);
+        Assert.AreEqual(new DateTimeOffset(2026, 11, 29, 8, 30, 0, TimeSpan.Zero), session.Resets);
+        Assert.AreEqual(HostTroubleKind.Limit, HostTrouble.Of(Exited("You’ve hit your weekly Opus limit · resets 10pm (UTC)"), didNothing: true, Now)?.Kind);
+    }
+
+    [TestMethod]
     public void A_failed_service_is_unavailable_and_a_sign_in_needs_a_person()
     {
         Assert.AreEqual(HostTroubleKind.Unavailable, HostTrouble.Of(Exited("API Error: 529 overloaded_error"), didNothing: false, Now)?.Kind);

@@ -331,6 +331,24 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public void A_series_wave_carries_the_cycles_of_its_list_planned_and_never_merged()
+    {
+        // A real series left 13 builds taken out on one shared cause, and 6 planned cycles no later wave would take: a
+        // cycle already started is not a successor and, not parked, was on no list a wave picked from.
+        using var workspace = CycleWorkspace.Create(First);
+        workspace.WritePlan(proofs: 1);
+
+        IReadOnlyList<RunWave.PoolItem> carried = RunWave.Carried([First, Second, "successor:chart"], workspace.Root);
+
+        Assert.AreEqual(new RunWave.PoolItem(SeriesItemKind.Planned, First, true, []).Key, carried.Single().Key, "Planned and never merged; the cycle not here and the successor are not carried.");
+        Assert.IsTrue(carried.Single().Ready);
+
+        (WaveKind _, IReadOnlyList<SeriesItem> items) = RunWave.Pick(carried, new HashSet<string>([First], StringComparer.Ordinal));
+        Assert.AreEqual(First, items.Single().Cycle, "Taken as its cycle, so the wave builds it rather than plans it.");
+        Assert.AreEqual(SeriesStatus.Planned, RunWave.StateOf(WaveRecord.Start(Run), items.Single(), workspace.Root));
+    }
+
+    [TestMethod]
     public void The_runs_report_names_what_its_waves_took_out_found_and_could_not_plan()
     {
         WaveRecord wave = WaveRecord.Start(Run) with
@@ -496,6 +514,30 @@ public sealed class RunMergeTests
         Assert.AreEqual(2, waves.Pools.Count, "One wave stopped the item; the next was not handed it, took nothing, and the series ended.");
         CollectionAssert.Contains(waves.Pools[0].ToList(), "successor:stuck");
         CollectionAssert.DoesNotContain(waves.Pools[1].ToList(), "successor:stuck", "An item stops once in a series: it waits for a person.");
+    }
+
+    [TestMethod]
+    public async Task A_series_takes_a_cycle_back_once_after_a_wave_took_it_out_and_not_again()
+    {
+        using var scratch = Scratch.Create("series/" + Run);
+        SeriesRecord series = SeriesRecord.Start(Run, DateTimeOffset.UnixEpoch, ApprovalRequirement.None)
+            .WithScope([new SeriesScopeItem(SeriesItemKind.Planned, First, 1)]);
+        scratch.Commit(SeriesRecord.RelativeDirectory(Run) + "/" + SeriesRecord.FileName, series.Write());
+        var waves = new TakingOutWaves();
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<IWaveRunner>(waves);
+            services.AddSingleton<IAgentProcess>(new Processes());
+            services.AddSingleton<ISuiteRunner>(new Suite());
+        });
+
+        Result<DriveSeries.Response> driven = await gate.Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(Run, "/plugin"));
+
+        Assert.IsTrue(driven.IsSuccess, string.Join("; ", driven.Errors.Select(e => e.Message)));
+        Assert.AreEqual(3, waves.Pools.Count, "Taken out, taken back once and taken out again, then left out: the third wave took nothing.");
+        CollectionAssert.Contains(waves.Pools[1].ToList(), First, "What stopped it may have been mended since: one more try.");
+        CollectionAssert.DoesNotContain(waves.Pools[2].ToList(), First, "Taken out twice, it stays out, so no series takes it back for ever.");
     }
 
     private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite? suite, string cycle)
@@ -779,6 +821,36 @@ public sealed class RunMergeTests
             Scratch.Run(worktree, "commit -m \"Wave\"");
 
             return Result.Ok(new RunWave.Response(record, [.. items.Select(item => new RunWave.ItemState(WaveRecord.KeyOf(item), null, RunWave.StoppedState))]));
+        }
+    }
+
+    /// <summary>A wave that takes every cycle in its pool and takes each one out.</summary>
+    private sealed class TakingOutWaves : IWaveRunner
+    {
+        public List<IReadOnlyList<string>> Pools { get; } = [];
+
+        public async Task<Result<RunWave.Response>> Run(string worktree, RunWave.Command command, CancellationToken cancellationToken)
+        {
+            Pools.Add(command.Pool ?? []);
+
+            if (Pools.Count > 5)
+            {
+                return Result.Fail<RunWave.Response>("The series kept starting waves.");
+            }
+
+            List<SeriesItem> items = [.. (command.Pool ?? []).Where(key => CycleId.TryParse(key, out _)).Select(key => new SeriesItem(SeriesItemKind.Planned, key, key))];
+            WaveRecord record = WaveRecord.Start(command.Id) with
+            {
+                Closed = DateTimeOffset.UnixEpoch,
+                Items = items,
+                TakenOut = [.. items.Select(item => new TakenOut(item.Ref, "Cycle did not pass its verification.", "cycle/" + item.Ref + "/build-unattended", Pushed: false))],
+            };
+
+            await record.Write(worktree, cancellationToken);
+            Scratch.Run(worktree, "add -A");
+            Scratch.Run(worktree, "commit --allow-empty -m \"Wave\"");
+
+            return Result.Ok(new RunWave.Response(record, [.. items.Select(item => new RunWave.ItemState(item.Ref, item.Ref, SeriesStatus.TakenOutState))]));
         }
     }
 

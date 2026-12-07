@@ -344,7 +344,9 @@ the build failed, the solution's `suite_command` wrote no results, or `solution.
 the last lines the build or the command printed. Every successor that succeeds it and
 every parked cycle that waits on it stays waiting. The run's report — `sdlc report --run` — `sdlc wave status` and
 `sdlc series status` name each cycle taken out, why, and its branch. Nothing is abandoned: start a wave or a series from it once you have
-looked, or abandon it yourself.
+looked, or abandon it yourself. **A series gives it one more try** (D-247): its next wave takes the cycle back and
+carries on its build branch with the series' latest merged in, so a cause mended since — a test the whole wave
+tripped on — no longer holds it. Taken out a second time, it stays out.
 
 **One stop a wave answers itself: work no cycle covers yet** (D-235) — a missing prerequisite, or a test that comes
 and goes (D-232). When a build hands back a cycle for that reason — for the test, one that failed though its change

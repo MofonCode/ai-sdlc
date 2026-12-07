@@ -7879,6 +7879,33 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
+### D-247 — A series carries its planned cycles into its next wave, and takes a cycle back once
+
+**Governs:** §10.6
+
+**Extends D-235 and D-236**, whose wave took from its pool only parked cycles and successors not yet started.
+
+**Decision.** Under `approval: none`, a wave a series starts also takes every cycle of the series' list that is
+planned on its branch and never merged -- its plan written, not parked, no verify -- and builds it, as an item of its
+own. Such a cycle is either one a wave planned and left, or one a wave took out. A taken-out cycle's build branch is
+taken up where it stopped, with the wave's latest merged into it first, so the next try builds on whatever was mended
+since. A cycle waves of the series took out twice is not handed to a later wave: it stays out, its branch pushed, and
+the series ends rather than take it back for ever.
+
+**Why.** A started successor is a cycle, not a successor, so a planned cycle that was not parked was on no list a wave
+picked from. In a real series, 13 builds were taken out over one cause outside every one of them -- the suite failed on
+a test none of them touched -- and 6 more cycles were planned and never built. Continuing the series would have built
+none of them: it would have opened its pull request with their plans and none of their code, though the cause was
+mended and each build's work was on its pushed branch. A series is meant to finish with best effort; one more try,
+after the series' branch has moved on, is the cheapest way to tell a shared cause from a cycle's own.
+
+**Rejected.** *Taking a taken-out cycle back until it passes*: a cycle that fails on its own account would cost a wave
+each time and the series would never end. *Never taking one back*: the shared cause above is exactly the case one try
+after a mend recovers. *Telling a shared cause apart when the build fails, and holding the builds for it*: that is the
+better end state, and it needs a cause the binary can read; carrying the cycle needs only its state, and stays right
+when that is added. *Under `approval: required`*: a planned cycle there is built only once approved, which the
+approved cycles' queue already carries.
+
 ### D-246 — A cycle a wave could not plan leaves the run's branch for a plan branch of its own
 
 **Governs:** §10.6
