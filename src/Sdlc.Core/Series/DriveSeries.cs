@@ -101,7 +101,8 @@ public static class DriveSeries
 
                 request.Progress.Info(Said($"Wave {wave.Number} ({id}) starts."));
                 IReadOnlySet<string> stopped = await StoppedBefore(root, record, id, cancellationToken).ConfigureAwait(false);
-                IReadOnlyList<string> pool = [.. record.Pool(await Blockers(branch, cancellationToken).ConfigureAwait(false), record.Cycles.Select(cycle => cycle.ToString())).Where(key => !stopped.Contains(key))];
+                IReadOnlySet<string> spent = await TakenOutTwice(root, record, id, cancellationToken).ConfigureAwait(false);
+                IReadOnlyList<string> pool = [.. record.Pool(await Blockers(branch, cancellationToken).ConfigureAwait(false), record.Cycles.Select(cycle => cycle.ToString())).Where(key => !stopped.Contains(key) && !spent.Contains(key))];
 
                 if (stopped.Count > 0)
                 {
@@ -186,6 +187,25 @@ public static class DriveSeries
                     .Where(wave => ours.Contains(wave.Id))
                     .SelectMany(wave => wave.Stopped)
                     .Select(stopped => stopped.Item),
+                StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Every cycle waves of this series took out twice, before the one now starting: a cycle taken out once is carried
+        /// into a later wave and given one more try, since what stopped it may have been mended since; taken out again,
+        /// it stays out, so no series takes the same cycle back for ever (D-247).
+        /// </summary>
+        private static async Task<IReadOnlySet<string>> TakenOutTwice(string root, SeriesRecord record, string current, CancellationToken cancellationToken)
+        {
+            HashSet<string> ours = new(record.Waves.Select(wave => wave.Wave).OfType<string>().Where(wave => wave != current), StringComparer.Ordinal);
+
+            return new HashSet<string>(
+                (await WaveRecord.All(root, cancellationToken).ConfigureAwait(false))
+                    .Where(wave => ours.Contains(wave.Id))
+                    .SelectMany(wave => wave.TakenOut.Select(taken => taken.Cycle).Distinct(StringComparer.Ordinal))
+                    .GroupBy(cycle => cycle, StringComparer.Ordinal)
+                    .Where(times => times.Count() > 1)
+                    .Select(times => times.Key),
                 StringComparer.Ordinal);
         }
 

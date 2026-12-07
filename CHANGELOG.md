@@ -9,6 +9,22 @@ Why each change was made is `CONCEPT.md`'s, cited here by decision id rather tha
 number moves is in [`AGENTS.md`](AGENTS.md), under Releasing: a **minor** is where a change that can make a
 cycle block, or changes what a person or a stage writes, is announced.
 
+## 0.65
+
+**A series finishes what it planned** (D-247). A wave a series starts, under `approval: none`, now also takes every
+cycle of the series that is planned on its branch and was never merged, and builds it. Before, a started successor was
+on no list a wave picked from, so a real series ended with 13 builds taken out over one cause it had since mended, and
+6 planned cycles never built. A cycle taken out once is taken back once, its build branch taken up where it stopped
+with the series' latest merged in; taken out twice, it stays out.
+
+**A usage limit named for its kind is waited out.** *You've hit your session limit · resets 3:30am* did not read as a
+limit, so a wave retried it six times a few minutes apart and stopped. Any *you've hit your … limit* now waits for the
+reset it names.
+
+**What moving to it asks.** Nothing of a person. A series continued under it builds the planned cycles its earlier
+waves left, and gives each taken-out cycle one more try; `series.json` names such an item `planned`, which an older
+binary does not read.
+
 ## 0.64
 
 **A series whose finished work merged can open its pull request.** A real series of five waves merged its finished

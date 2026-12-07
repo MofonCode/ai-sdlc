@@ -135,7 +135,8 @@ public sealed partial record HostTrouble(HostTroubleKind Kind, string Message, D
     [GeneratedRegex(@"invalid api key|please run /login|oauth token (?:has )?expired|authentication_error|credit balance is too low|not logged in", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SignedOut();
 
-    [GeneratedRegex(@"usage limit reached|you've hit your (?:usage )?limit|you have hit your (?:usage )?limit|\b(?:5-hour|weekly|session|usage|opus|sonnet) limit reached|limit (?:will )?resets?\b|rate_limit_error|API Error: 429", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // "You've hit your limit", "your session limit", "your weekly Opus limit": any few words before limit, either apostrophe.
+    [GeneratedRegex(@"usage limit reached|you(?:'|’)ve hit your (?:[\w-]+ ){0,3}limit|you have hit your (?:[\w-]+ ){0,3}limit|\b(?:5-hour|weekly|session|usage|opus|sonnet) limit reached|limit (?:will )?resets?\b|rate_limit_error|API Error: 429", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Limit();
 
     [GeneratedRegex(@"API Error: (?:5\d\d|overloaded|Request timed out|Connection error)|overloaded_error|api_error|ECONNRESET|ETIMEDOUT|fetch failed", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

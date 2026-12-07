@@ -140,6 +140,28 @@ public static class RunWave
     }
 
     /// <summary>
+    /// The cycles of a series' list a wave carries unasked (D-247): each planned on the wave's branch -- its plan written,
+    /// not parked, no verify -- and so never merged. A wave left it planned, or took it out once; either way its plan
+    /// stands, and its build branch, where one was pushed, is taken up where it stopped rather than started again.
+    /// </summary>
+    /// <param name="pool">The keys the series hands the wave.</param>
+    /// <param name="root">The wave's working copy.</param>
+    /// <returns>Each such cycle, ready, waiting on nothing: a cycle's predecessors merged before it was planned.</returns>
+    public static IReadOnlyList<PoolItem> Carried(IEnumerable<string> pool, string root)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+
+        return
+        [
+            .. pool
+                .Select(key => CycleId.TryParse(key, out CycleId? id) ? id : null)
+                .OfType<CycleId>()
+                .Where(id => SeriesStatus.StateOf(new Cycle(id, root)) == SeriesStatus.Planned)
+                .Select(id => new PoolItem(SeriesItemKind.Planned, id.ToString(), true, [])),
+        ];
+    }
+
+    /// <summary>
     /// What a wave takes from its pool (D-236): every ready item something else in the pool waits on, most waited on
     /// first; or, when none is, everything ready. Never two that depend on each other: an item waiting on another is not
     /// ready until that one merged.
@@ -266,8 +288,10 @@ public static class RunWave
                 return candidates.ToResult<WaveRecord>();
             }
 
+            // A series' own cycles planned here and never merged are carried, so none is left planned and unbuilt (D-247).
+            IReadOnlyList<PoolItem> carried = request.Pool is null || approval != ApprovalRequirement.None ? [] : Carried(request.Pool, solution.Path);
             (WaveKind kind, IReadOnlyList<SeriesItem> items) = Pick(
-                [.. candidates.Value.Select(candidate => new PoolItem(candidate.Kind, candidate.Ref, candidate.Ready, candidate.WaitsOn))],
+                [.. candidates.Value.Select(candidate => new PoolItem(candidate.Kind, candidate.Ref, candidate.Ready, candidate.WaitsOn)), .. carried],
                 request.Pool is null ? null : new HashSet<string>(request.Pool, StringComparer.Ordinal));
             return Result.Ok(record with { Kind = kind, Items = items });
         }

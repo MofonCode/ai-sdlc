@@ -97,6 +97,7 @@ public static class SeriesScope
         SeriesItemKind.Successor => "successor:" + reference,
         SeriesItemKind.Parked when approval == ApprovalRequirement.Required => reference + " (approved, parked)",
         SeriesItemKind.Parked => reference + " (parked)",
+        SeriesItemKind.Planned => reference + " (planned, carried)",
         _ => reference + " (approved)",
     };
 
