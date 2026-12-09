@@ -200,6 +200,10 @@ internal sealed class FakeRepository : IRepository
     public (string Tree, IReadOnlyList<string> Conflicts)? MergeTree(string workingDirectory, string ours, string theirs) =>
         Merges.TryGetValue((ours, theirs), out (string Tree, IReadOnlyList<string> Conflicts) merged) ? merged : null;
 
+    /// <inheritdoc />
+    public (string Tree, IReadOnlyList<string> Conflicts)? MergeTreeTakingTheirs(string workingDirectory, string ours, string theirs) =>
+        MergeTree(workingDirectory, ours, theirs) is { } merged ? (merged.Tree, []) : null;
+
     public string? Diff(string workingDirectory, string from, IReadOnlyList<string> exclude)
     {
         Excluded = exclude;

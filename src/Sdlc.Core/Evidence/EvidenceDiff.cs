@@ -121,7 +121,35 @@ public static partial class EvidenceDiff
             return from;
         }
 
-        return repository.MergeTree(root, from, merged) is { Conflicts.Count: 0 } tree ? tree.Tree : null;
+        return MeasuredFrom(repository, root, from, merged) is { Conflicts.Count: 0 } tree ? tree.Tree : null;
+    }
+
+    /// <summary>
+    /// The tree a cycle's change is measured from when its branch took in the integration branch after its base: the
+    /// two merged, with the coverage baseline settled in the integration branch's favour when it is all they overlap in
+    /// (D-248).
+    /// </summary>
+    /// <remarks>
+    /// Every cycle's evidence carries the baseline forward, so a run that took in the integration branch after its
+    /// cycles merged, and that branch's own merged cycles, have both moved it. Neither side is the cycle's own work,
+    /// the evidence writes it again, and refusing on it refused every later build of that run. Any other overlap is
+    /// still one: the cycle's change cannot be told from the merge's.
+    /// </remarks>
+    /// <param name="repository">Git.</param>
+    /// <param name="root">The repository's root.</param>
+    /// <param name="from">The base the cycle was built onto.</param>
+    /// <param name="merged">Where the branch meets the integration branch.</param>
+    /// <returns>The tree and what is still unsettled, or null when git cannot say.</returns>
+    public static (string Tree, IReadOnlyList<string> Conflicts)? MeasuredFrom(IRepository repository, string root, string from, string merged)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+
+        string baseline = Cycle.SdlcDirectoryName + "/" + Coverage.BaselineFileName;
+        (string Tree, IReadOnlyList<string> Conflicts)? tree = repository.MergeTree(root, from, merged);
+
+        return tree is { Conflicts.Count: > 0 } overlapping && overlapping.Conflicts.All(path => string.Equals(path, baseline, StringComparison.Ordinal))
+            ? repository.MergeTreeTakingTheirs(root, from, merged)
+            : tree;
     }
 
     /// <summary>Whether the cycle's evidence names the commit its build was recorded at.</summary>

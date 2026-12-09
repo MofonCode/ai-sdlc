@@ -7879,6 +7879,32 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
+### D-248 — A build that never reached a verdict spends no try, and the coverage baseline is never an overlap
+
+**Governs:** §10.6, §11
+
+**Narrows D-247**, whose take-back counted every take-out, and **D-206**, whose merged base refused any overlap.
+
+**Decision.** A take-out counts toward D-247's limit only when the cycle's build reached a verdict: a verify with an
+outcome on its branch. A build stopped before that -- a toolchain that would not start, a merge that would not take --
+was never judged, and spends no try. A wave that merged, parked, stopped and opened nothing, and took out only builds
+with no verdict, made no progress, and the series ends there rather than take them back again; run again once the cause
+is mended, it tries them. And the coverage baseline is the framework's own file, written again by every evidence run: a
+build branch brought up to a wave that overlaps it there alone takes the wave's, and a cycle measured from a base merged
+with the integration branch, where the two overlap in the baseline alone, takes the integration branch's.
+
+**Why.** A real series ran its take-backs on a machine whose Docker stopped partway through the night. Every build after
+that stopped at once, rightly refusing evidence from anywhere but the declared Linux run, and was taken out with no
+verdict; inside an hour every cycle had spent its one try and the series opened its pull request with nothing new.
+Three more builds could not take the wave's latest over the baseline alone, and one that passed all 611 tests was
+refused its evidence because the series had taken in its integration branch after its first cycles merged, and both
+sides had moved the baseline. That refusal would have met every later build of the run.
+
+**Rejected.** *Treating a build that committed nothing as host trouble, retried until a wave stops partway*: a cycle
+whose own merge conflicts would stop the whole wave each time. *Reading the build's words for "Docker"*: a verdict on
+the branch is the one fact a build cannot word differently. *Leaving the baseline out of the measured change*: verify
+reads it there, so it is settled instead, the same way on every clone.
+
 ### D-247 — A series carries its planned cycles into its next wave, and takes a cycle back once
 
 **Governs:** §10.6

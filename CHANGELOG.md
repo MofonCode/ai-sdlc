@@ -9,6 +9,20 @@ Why each change was made is `CONCEPT.md`'s, cited here by decision id rather tha
 number moves is in [`AGENTS.md`](AGENTS.md), under Releasing: a **minor** is where a change that can make a
 cycle block, or changes what a person or a stage writes, is announced.
 
+## 0.66
+
+**A series survives a broken machine** (D-248). A real series' take-backs ran while Docker was down: every build stopped
+before a verdict, was taken out, and spent its one more try within an hour. Now only a build that reached a verdict
+spends a try, and a wave that only took out builds with no verdict ends the series rather than loop. Run it again once
+the cause is mended, and it tries them.
+
+**The coverage baseline no longer stops a build.** An older build branch brought up to a wave takes the wave's baseline
+when that file is all they overlap in. And a cycle on a run that took in the integration branch after its first cycles
+merged is no longer refused its evidence when the two sides overlap only in the baseline.
+
+**What moving to it asks.** Nothing. A series continued under it takes back every taken-out cycle whose build never
+reached a verdict.
+
 ## 0.65
 
 **A series finishes what it planned** (D-247). A wave a series starts, under `approval: none`, now also takes every

@@ -523,6 +523,11 @@ public sealed class RunMergeTests
         SeriesRecord series = SeriesRecord.Start(Run, DateTimeOffset.UnixEpoch, ApprovalRequirement.None)
             .WithScope([new SeriesScopeItem(SeriesItemKind.Planned, First, 1)]);
         scratch.Commit(SeriesRecord.RelativeDirectory(Run) + "/" + SeriesRecord.FileName, series.Write());
+
+        // Its build was judged: a verdict that did not pass is on its branch.
+        Scratch.Run(scratch.Root, "switch -c cycle/" + First + "/build-unattended");
+        scratch.Commit(".sdlc/cycles/" + First + "/verify.md", Verify("blocked"));
+        Scratch.Run(scratch.Root, "switch series/" + Run);
         var waves = new TakingOutWaves();
 
         using var gate = Gate.For(scratch.Root, services =>
@@ -538,6 +543,33 @@ public sealed class RunMergeTests
         Assert.AreEqual(3, waves.Pools.Count, "Taken out, taken back once and taken out again, then left out: the third wave took nothing.");
         CollectionAssert.Contains(waves.Pools[1].ToList(), First, "What stopped it may have been mended since: one more try.");
         CollectionAssert.DoesNotContain(waves.Pools[2].ToList(), First, "Taken out twice, it stays out, so no series takes it back for ever.");
+    }
+
+    [TestMethod]
+    public async Task A_build_that_never_reached_a_verdict_spends_no_try_and_a_wave_of_only_those_ends_the_series()
+    {
+        // A real series' builds all stopped once Docker would not start: each was taken out with no verdict, twice over.
+        using var scratch = Scratch.Create("series/" + Run);
+        SeriesRecord series = SeriesRecord.Start(Run, DateTimeOffset.UnixEpoch, ApprovalRequirement.None)
+            .WithScope([new SeriesScopeItem(SeriesItemKind.Planned, First, 1)]);
+        scratch.Commit(SeriesRecord.RelativeDirectory(Run) + "/" + SeriesRecord.FileName, series.Write());
+        var waves = new TakingOutWaves();
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<IWaveRunner>(waves);
+            services.AddSingleton<IAgentProcess>(new Processes());
+            services.AddSingleton<ISuiteRunner>(new Suite());
+        });
+
+        for (int run = 1; run <= 3; run++)
+        {
+            Result<DriveSeries.Response> driven = await gate.Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(Run, "/plugin"));
+            Assert.IsTrue(driven.IsSuccess, string.Join("; ", driven.Errors.Select(e => e.Message)));
+            Assert.AreEqual(run, waves.Pools.Count, "A wave that judged nothing moved nothing on: the series ends rather than take it back again.");
+        }
+
+        CollectionAssert.Contains(waves.Pools[2].ToList(), First, "Taken out twice, never judged: run again once what stopped it is mended, it is tried again.");
     }
 
     private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite? suite, string cycle)

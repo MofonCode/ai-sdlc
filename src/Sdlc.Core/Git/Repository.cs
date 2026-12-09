@@ -261,6 +261,16 @@ public interface IRepository
     (string Tree, IReadOnlyList<string> Conflicts)? MergeTree(string workingDirectory, string ours, string theirs);
 
     /// <summary>
+    /// As <see cref="MergeTree"/>, but a hunk both sides changed takes <paramref name="theirs"/>' side
+    /// (<c>-X theirs</c>), so only a path one side deleted is left unsettled.
+    /// </summary>
+    /// <param name="workingDirectory">Where to ask from.</param>
+    /// <param name="ours">One commit.</param>
+    /// <param name="theirs">The other, whose side wins.</param>
+    /// <returns>The tree's id and the paths still unsettled; null when git cannot say.</returns>
+    (string Tree, IReadOnlyList<string> Conflicts)? MergeTreeTakingTheirs(string workingDirectory, string ours, string theirs);
+
+    /// <summary>
     /// The full message of every commit a branch has that the base does not.
     /// </summary>
     /// <remarks>
@@ -802,6 +812,26 @@ public sealed class GitRepository : IRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(theirs);
 
         (int? code, string said) = Exit(workingDirectory, $"merge-tree --write-tree --name-only --no-messages \"{ours}\" \"{theirs}\"");
+
+        if (code is not (0 or 1))
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> lines = Lines(said);
+
+        return lines.Count == 0 || lines[0].Length < 40
+            ? null
+            : (lines[0], [.. lines.Skip(1).Distinct(StringComparer.Ordinal)]);
+    }
+
+    /// <inheritdoc />
+    public (string Tree, IReadOnlyList<string> Conflicts)? MergeTreeTakingTheirs(string workingDirectory, string ours, string theirs)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ours);
+        ArgumentException.ThrowIfNullOrWhiteSpace(theirs);
+
+        (int? code, string said) = Exit(workingDirectory, $"merge-tree --write-tree --name-only --no-messages -X theirs \"{ours}\" \"{theirs}\"");
 
         if (code is not (0 or 1))
         {
