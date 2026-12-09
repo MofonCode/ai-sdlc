@@ -346,7 +346,9 @@ every parked cycle that waits on it stays waiting. The run's report — `sdlc re
 `sdlc series status` name each cycle taken out, why, and its branch. Nothing is abandoned: start a wave or a series from it once you have
 looked, or abandon it yourself. **A series gives it one more try** (D-247): its next wave takes the cycle back and
 carries on its build branch with the series' latest merged in, so a cause mended since — a test the whole wave
-tripped on — no longer holds it. Taken out a second time, it stays out.
+tripped on — no longer holds it. Taken out a second time with a verdict, it stays out. A build stopped before any
+verdict — Docker down, a merge that would not take — spends no try (D-248), and a wave that only took out such builds
+ends the series: mend the cause and run the series again.
 
 **One stop a wave answers itself: work no cycle covers yet** (D-235) — a missing prerequisite, or a test that comes
 and goes (D-232). When a build hands back a cycle for that reason — for the test, one that failed though its change

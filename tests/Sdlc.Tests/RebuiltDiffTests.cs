@@ -216,6 +216,44 @@ public sealed class RebuiltDiffTests
     }
 
     [TestMethod]
+    public void A_cycle_is_measured_from_the_merge_when_the_coverage_baseline_is_all_the_two_sides_overlap_in()
+    {
+        // A real series took in its integration branch after its cycles merged; both sides had moved the baseline, and
+        // every later build's evidence was refused over a file none of them wrote (D-248).
+        using var repo = Repo.Create();
+        repo.Git("branch -M development");
+        Directory.CreateDirectory(Path.Combine(repo.Root, ".sdlc"));
+        File.WriteAllText(Path.Combine(repo.Root, ".sdlc", "coverage.json"), "{ \"line\": 80.0 }\n");
+        repo.Git("add -A");
+        repo.Git("commit -m baseline");
+        repo.Git("switch -c run");
+        File.WriteAllText(Path.Combine(repo.Root, ".sdlc", "coverage.json"), "{ \"line\": 81.0 }\n");
+        repo.Git("add -A");
+        repo.Git("commit -m run");
+        repo.Git("switch development");
+        File.WriteAllText(Path.Combine(repo.Root, ".sdlc", "coverage.json"), "{ \"line\": 82.0 }\n");
+        repo.Git("add -A");
+        repo.Git("commit -m development");
+        string baseline = repo.Git("rev-parse HEAD").Trim();
+        File.WriteAllText(Path.Combine(repo.Root, "README.md"), "# development\n");
+        repo.Git("add -A");
+        repo.Git("commit -m readme");
+        repo.Git("switch run");
+        File.WriteAllText(Path.Combine(repo.Root, "README.md"), "# run\n");
+        repo.Git("add -A");
+        repo.Git("commit -m clash");
+
+        var git = new GitRepository();
+        CollectionAssert.AreEqual(new[] { ".sdlc/coverage.json" }, git.MergeTree(repo.Root, "run~1", baseline)!.Value.Conflicts.ToArray());
+
+        (string Tree, IReadOnlyList<string> Conflicts)? measured = EvidenceDiff.MeasuredFrom(git, repo.Root, "run~1", baseline);
+        Assert.IsNotNull(measured);
+        Assert.AreEqual(0, measured.Value.Conflicts.Count, "The baseline alone is settled the integration branch's way.");
+        StringAssert.Contains(repo.Git("show " + measured.Value.Tree + ":.sdlc/coverage.json"), "82.0");
+        CollectionAssert.Contains(EvidenceDiff.MeasuredFrom(git, repo.Root, "run", "development")!.Value.Conflicts.ToList(), "README.md", "Any other overlap is still the cycle's change mixed with the merge's.");
+    }
+
+    [TestMethod]
     public async Task A_cycle_built_after_the_run_merged_the_integration_branch_records_only_its_own_change()
     {
         // Real git end to end: one cycle on the run's branch, a change merged in from the integration branch, then the

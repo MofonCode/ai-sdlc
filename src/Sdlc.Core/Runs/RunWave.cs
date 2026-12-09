@@ -990,6 +990,16 @@ public static class RunWave
             // the wave's latest first, so what it builds on includes everything merged since.
             (int caught, string caughtSaid) = await LongProcess.Git(place, cancellationToken, "merge", "--no-edit", branch).ConfigureAwait(false);
 
+            // Every build carries the coverage baseline forward, so a branch built before always overlaps the wave in it.
+            // It is not the cycle's work, and its evidence writes it again: the wave's stands (D-248).
+            if (caught != 0 && await OnlyTheBaseline(place, cancellationToken).ConfigureAwait(false))
+            {
+                string baseline = Cycle.SdlcDirectoryName + "/" + Coverage.BaselineFileName;
+                await LongProcess.Git(place, cancellationToken, "checkout", "--theirs", "--", baseline).ConfigureAwait(false);
+                await LongProcess.Git(place, cancellationToken, "add", "--", baseline).ConfigureAwait(false);
+                (caught, caughtSaid) = await LongProcess.Git(place, cancellationToken, "commit", "--no-edit").ConfigureAwait(false);
+            }
+
             if (caught != 0)
             {
                 await LongProcess.Git(place, cancellationToken, "merge", "--abort").ConfigureAwait(false);
@@ -997,6 +1007,15 @@ public static class RunWave
             }
 
             return Result.Ok(place);
+        }
+
+        /// <summary>Whether a merge stopped in a worktree conflicts in the coverage baseline and nothing else.</summary>
+        private static async Task<bool> OnlyTheBaseline(string place, CancellationToken cancellationToken)
+        {
+            (int listed, string said) = await LongProcess.Git(place, cancellationToken, "diff", "--name-only", "--diff-filter=U").ConfigureAwait(false);
+            string[] conflicted = said.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            return listed == 0 && conflicted is [var only] && string.Equals(only, Cycle.SdlcDirectoryName + "/" + Coverage.BaselineFileName, StringComparison.Ordinal);
         }
 
         private bool Passed(string root, string build, string verify) =>

@@ -2,6 +2,7 @@ using System.Globalization;
 using FluentResults;
 using Microsoft.Extensions.DependencyInjection;
 using MofonCode.Core;
+using Sdlc.Core.Artifacts;
 using Sdlc.Core.Cycles;
 using Sdlc.Core.Evidence;
 using Sdlc.Core.Git;
@@ -148,7 +149,7 @@ public static class DriveSeries
                 record = await Pushed(record, branch, request, cancellationToken).ConfigureAwait(false);
                 await LongProcess.Git(root, cancellationToken, "worktree", "remove", "--force", place.Value).ConfigureAwait(false);
 
-                if (!ran.Value.MadeProgress)
+                if (!Progressed(ran.Value, root))
                 {
                     request.Progress.Info(Said($"Wave {wave.Number} merged nothing and settled nothing, so nothing more can be worked unattended."));
                     break;
@@ -191,22 +192,49 @@ public static class DriveSeries
         }
 
         /// <summary>
-        /// Every cycle waves of this series took out twice, before the one now starting: a cycle taken out once is carried
-        /// into a later wave and given one more try, since what stopped it may have been mended since; taken out again,
-        /// it stays out, so no series takes the same cycle back for ever (D-247).
+        /// Every cycle waves of this series took out twice, before the one now starting, and whose build reached a verdict:
+        /// a cycle taken out once is carried into a later wave and given one more try, since what stopped it may have been
+        /// mended since; judged and taken out again, it stays out, so no series takes the same cycle back for ever (D-247).
         /// </summary>
-        private static async Task<IReadOnlySet<string>> TakenOutTwice(string root, SeriesRecord record, string current, CancellationToken cancellationToken)
+        /// <remarks>
+        /// A build with no verdict on its branch was never judged -- a toolchain that would not start, a merge that would
+        /// not take -- so it spends no try (D-248). What ends its retries is a wave that judged nothing: see
+        /// <see cref="Progressed"/>.
+        /// </remarks>
+        private async Task<IReadOnlySet<string>> TakenOutTwice(string root, SeriesRecord record, string current, CancellationToken cancellationToken)
         {
             HashSet<string> ours = new(record.Waves.Select(wave => wave.Wave).OfType<string>().Where(wave => wave != current), StringComparer.Ordinal);
 
             return new HashSet<string>(
                 (await WaveRecord.All(root, cancellationToken).ConfigureAwait(false))
                     .Where(wave => ours.Contains(wave.Id))
-                    .SelectMany(wave => wave.TakenOut.Select(taken => taken.Cycle).Distinct(StringComparer.Ordinal))
+                    .SelectMany(wave => wave.TakenOut.Where(taken => Judged(root, taken)).Select(taken => taken.Cycle).Distinct(StringComparer.Ordinal))
                     .GroupBy(cycle => cycle, StringComparer.Ordinal)
                     .Where(times => times.Count() > 1)
                     .Select(times => times.Key),
                 StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Whether a wave moved anything on: merged or parked a cycle, settled why something cannot go on, or took out a
+        /// cycle its build judged. A wave that only took out builds that never reached a verdict -- every one stopped on a
+        /// toolchain that would not run -- did not, and the series ends there rather than take them back again (D-248).
+        /// </summary>
+        private bool Progressed(RunWave.Response ran, string root) =>
+            ran.Merged > 0
+            || ran.Parked > 0
+            || ran.Record.Stopped.Count > 0
+            || ran.Record.Opened.Count > 0
+            || ran.Record.TakenOut.Any(taken => Judged(root, taken));
+
+        /// <summary>Whether a taken-out cycle's build reached a verdict: a verify with an outcome on its branch.</summary>
+        private bool Judged(string root, TakenOut taken)
+        {
+            string verify = string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, taken.Cycle, Cycle.FileNameOf(ArtifactKind.Verify));
+
+            return repository.ReadAt(root, taken.Branch, verify) is { } text
+                && Frontmatter.Read(text, verify) is { IsSuccess: true } split
+                && Frontmatter.Key(split.Value.Yaml, "outcome") is { Length: > 0 };
         }
 
         /// <summary>Stops the series before its pull request, telling whoever is listening, as an error.</summary>

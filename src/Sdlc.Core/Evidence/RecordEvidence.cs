@@ -282,7 +282,7 @@ public static class RecordEvidence
 
             if (!repository.IsAncestor(solution.Path, divergence, baseCommit))
             {
-                if (repository.MergeTree(solution.Path, baseCommit, divergence) is not { } tree)
+                if (EvidenceDiff.MeasuredFrom(repository, solution.Path, baseCommit, divergence) is not { } tree)
                 {
                     return Result.Fail<Response>(string.Create(
                         CultureInfo.InvariantCulture,
