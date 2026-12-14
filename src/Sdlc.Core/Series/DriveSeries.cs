@@ -103,11 +103,21 @@ public static class DriveSeries
                 request.Progress.Info(Said($"Wave {wave.Number} ({id}) starts."));
                 IReadOnlySet<string> stopped = await StoppedBefore(root, record, id, cancellationToken).ConfigureAwait(false);
                 IReadOnlySet<string> spent = await TakenOutTwice(root, record, id, cancellationToken).ConfigureAwait(false);
-                IReadOnlyList<string> pool = [.. record.Pool(await Blockers(branch, cancellationToken).ConfigureAwait(false), record.Cycles.Select(cycle => cycle.ToString())).Where(key => !stopped.Contains(key) && !spent.Contains(key))];
+
+                // A cycle left out with questions waits for a person, and a wave never spends itself on it again: the
+                // waves go on to what is ready (D-250).
+                List<LeftOut.Standing> waiting = [.. (await LeftOut.Find(root, repository, cancellationToken).ConfigureAwait(false)).Where(standing => !standing.Ready)];
+                HashSet<string> asked = new(waiting.Select(standing => standing.Cycle.ToString()), StringComparer.Ordinal);
+                IReadOnlyList<string> pool = [.. record.Pool(await Blockers(branch, cancellationToken).ConfigureAwait(false), record.Cycles.Select(cycle => cycle.ToString())).Where(key => !stopped.Contains(key) && !spent.Contains(key) && !asked.Contains(key))];
 
                 if (stopped.Count > 0)
                 {
                     request.Progress.Info(Said($"Off the list, each waiting for a person after an earlier wave could not plan it: {string.Join(", ", stopped.Order(StringComparer.Ordinal))}."));
+                }
+
+                if (waiting.Count > 0)
+                {
+                    request.Progress.Info(Said($"Not taken again, each waiting for a person's answers: {string.Join(", ", asked.Order(StringComparer.Ordinal))}."));
                 }
                 Result<RunWave.Response> ran = await waves
                     .Run(place.Value, new RunWave.Command(id, request.PluginDirectory, pool, record.Buffer, request.Progress), cancellationToken)

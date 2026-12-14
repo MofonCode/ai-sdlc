@@ -22,10 +22,16 @@ public enum SeriesItemKind
     Approved,
 
     /// <summary>
-    /// A cycle of the series planned on its branch that no wave merged -- left planned, or taken out of a wave once -- carried
-    /// into the next wave unasked, under <c>approval: none</c> (D-247).
+    /// A cycle planned on the branch that no wave merged -- left planned, or taken out -- carried into a wave unasked, under
+    /// <c>approval: none</c>: a series' own (D-247), or one an earlier run left out and is ready again (D-250).
     /// </summary>
     Planned,
+
+    /// <summary>
+    /// A cycle a run left out that a person steered since, on its plan branch: the wave takes its documents from there and
+    /// reads them again before it builds, under <c>approval: none</c> (D-250).
+    /// </summary>
+    Steered,
 }
 
 /// <summary>One thing a wave took, and the cycle it became once there was one.</summary>

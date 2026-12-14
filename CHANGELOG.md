@@ -9,6 +9,27 @@ Why each change was made is `CONCEPT.md`'s, cited here by decision id rather tha
 number moves is in [`AGENTS.md`](AGENTS.md), under Releasing: a **minor** is where a change that can make a
 cycle block, or changes what a person or a stage writes, is announced.
 
+## 0.68
+
+**A series takes what earlier runs left out, and never spends its waves on a cycle waiting for answers** (D-250). The
+same series spent ten of its eleven waves retrying two cycles whose builds had each said what a person had to decide,
+and never took 27 items that were ready. Once it ended, no later series would have taken those two, or a third it
+stopped in planning: a started cycle is neither a successor nor parked. Now, under `approval: none`:
+
+- **A series' list holds every cycle a run left out once it is ready again**: planned and never built, taken out, or
+  stopped in planning and carried off to its plan branch. One left out with questions comes back once a person has
+  committed to its plan branch (`/sdlc:steer`) or its build branch (`/sdlc:remediate`) since. A steered one is taken
+  from its plan branch and read again before it is built. One left out with nothing to ask gets a try.
+- **Within a series, a cycle taken out with questions is never taken again**, so its waves go on to what is ready.
+- `sdlc series start` names each left-out cycle still waiting for a person, and on which branch to answer it.
+
+So the life cycle runs series, steer or remediate, series, and nobody builds by hand.
+
+**What moving to it asks.** **A series started under it lists every planned and unbuilt cycle on the integration
+branch**, so look at the list it prints before letting it run: a cycle planned long ago and never built will be built.
+A taken-out cycle recorded before 0.67 has no questions, so it gets one try; a cycle stopped in planning waits for a
+commit on its plan branch. `series.json` may name an item `steered`, which an older binary does not read.
+
 ## 0.67
 
 **A run's report says what happened to each cycle, and what it needs** (D-249). A real series of 11 waves merged five

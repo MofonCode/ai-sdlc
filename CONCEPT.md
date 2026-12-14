@@ -1920,7 +1920,13 @@ leaving what it inferred marked `(inferred)` -- the one place the schema allows 
 with its full loop. **It takes only from its list** (D-231): everything it may take, worked out from the backlog against
 its branch and frozen when it starts, printed with its size and the waves it is forecast in; there is no wave size and
 no wave limit, so the list is what a person agrees to (D-236). A blocker a wave writes joins the list, because a cycle
-on it waits on that blocker; nothing else does. **A run loses at most the step it was on**: each step is committed as
+on it waits on that blocker; nothing else does. **What an earlier run left out is on it once it is ready again**
+(D-250): a cycle planned and never built, taken out, or stopped in planning and carried off to its plan branch. One left
+with questions for a person waits until a commit lands, after the wave that left it out closed, on its plan branch -- a
+steer, whose documents the wave then takes from there and reads again before it builds -- or on its build branch -- a
+remediation. One left with nothing to ask gets a try. **Within a series, a cycle taken out with questions is never taken
+again**: it waits for its answers, and the waves go on to what is ready. So the life cycle runs series, steer or
+remediate, series, and nobody builds by hand. **A run loses at most the step it was on**: each step is committed as
 it finishes, each wave pushed, a build starts at the step its cycle's status names, and a run that stops before its pull
 request says so, however its last process exited (D-233). **A run that stops is continued, never restarted**: running it
 again picks up the wave it stopped in (D-230). The series' record, `.sdlc/series/<id>/series.json`, is written only by
@@ -7883,6 +7889,35 @@ mentioned the command.
 nobody agreed to govern -- produces drafts on a local branch, which bind nothing until a person places them and
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
+
+### D-250 — A series takes what earlier runs left out once a person changed it, and never spends a wave on one waiting for answers
+
+**Governs:** §10.6
+
+**Extends D-247**, whose carrying covered only a series' own cycles, and **D-249**, whose questions it reads; **narrows
+D-246**, whose stopped cycle reached the integration branch only by its own pull request.
+
+**Decision.** Under `approval: none` a series' list, and every wave's pool, also holds each cycle an earlier run left
+out: planned or being planned on the branch and never built, or on no branch but its own plan branch when a wave's record
+says a run stopped it there. Its last take-out or stop, by when that wave closed, decides whether it is ready. One left
+with questions -- a take-out the judge noted questions for, or any stop in planning -- waits until a commit lands after
+that moment on its plan branch or its build branch; one left with nothing to ask is ready; one no run took out was left
+planned, and is ready. A change on the plan branch makes it **steered**: the wave checks its folder out from that branch
+onto its own, commits it, and runs `to-plan` on it once before it builds. A plan branch no run left out is a person's
+own planning and is never taken. The same reading keeps a cycle waiting for answers out of every wave of the series
+that took it out, and the list says which wait and on what.
+
+**Why.** A real series of 11 waves spent ten of them retrying two cycles whose builds had each said what a person had to
+decide, and never took 27 items that were ready. Once it ended, neither those two nor a third it stopped in planning was
+on any later series' list: a started cycle is neither a successor nor parked, so the person would have had to build each
+by hand. The person's life cycle is series, steer or remediate, series.
+
+**Rejected.** *A mark a person places to say a cycle is ready*: one more thing to remember, and the steer or remediation
+is already the signal. *Comparing documents with the integration branch*: the run's own merge changes them there after
+the take-out, so every left-out cycle would read as changed. *Recording branch heads in the take-out*: the wave's close
+time is in every record already, older ones included, and a commit after it is what a person's change is. *Steering a
+left-out cycle back to the integration branch by its own pull request before a series sees it* (D-246): a pull request
+per stopped cycle, for documents the series reads again with its full loop anyway.
 
 ### D-249 — A take-out says why and what a person must answer, and a run's report tells each cycle where it ended
 
