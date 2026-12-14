@@ -317,6 +317,43 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_cycle_a_run_left_out_and_a_person_steered_since_is_taken_from_its_plan_branch_read_again_once_and_built()
+    {
+        // Series, steer, series (D-250): the cycle an earlier wave took out with questions comes back once a person changed
+        // it on its plan branch, with what they changed, and nobody builds it by hand.
+        const string Earlier = "20261121_0900_00";
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        Scratch.Write(scratch.Root, ".sdlc/cycles/" + First + "/intent.md", "---\ncycle: " + First + "\n---\n\n# Totals\n");
+        Scratch.Write(scratch.Root, ".sdlc/cycles/" + First + "/plan.md", "# plan\n");
+        await (WaveRecord.Start(Earlier) with
+        {
+            Closed = TimeProvider.System.GetUtcNow().AddHours(-1),
+            TakenOut = [new TakenOut(First, "Cycle stopped before its verification.", "cycle/" + First + "/build-unattended", false) { Questions = ["Drop the case?"] }],
+        }).Write(scratch.Root, CancellationToken.None);
+        scratch.Git("add -A");
+        scratch.Git("commit -m \"Left out\"");
+
+        RunWave.Response waiting = await RunTheWave(scratch, new Processes(), pool: [First]);
+        Assert.IsEmpty(waiting.Record.Items, "Nobody answered: a wave never spends itself on it.");
+        scratch.Git("rm -q -r .sdlc/waves/" + Run);
+        scratch.Git("commit -q -m \"A fresh wave\"");
+
+        scratch.Git("switch -c cycle/" + First + "/plan");
+        scratch.Commit(".sdlc/cycles/" + First + "/plan.md", "# plan, the case dropped\n");
+        scratch.Git("switch wave/" + Run);
+        var processes = new Processes();
+
+        RunWave.Response ran = await RunTheWave(scratch, processes, pool: [First]);
+
+        Assert.AreEqual(SeriesItemKind.Steered, ran.Record.Items.Single().Kind);
+        Assert.AreEqual(RunWave.MergedState, ran.Items.Single().State, string.Join(", ", processes.Prompts));
+        string built = await File.ReadAllTextAsync(Path.Combine(scratch.Root, ".sdlc", "cycles", First, "plan.md"));
+        Assert.AreEqual("# plan, the case dropped\n", built.ReplaceLineEndings("\n"), "What the person changed is what was built.");
+        Assert.AreEqual(1, processes.Prompts.Count(prompt => prompt.Contains("--step plan --item " + First, StringComparison.Ordinal)), "Read again once, then built.");
+        Assert.AreEqual(1, processes.Builds);
+    }
+
+    [TestMethod]
     public void A_wave_takes_only_the_ready_blockers_when_there_are_any_most_waited_on_first()
     {
         RunWave.PoolItem retry = new(SeriesItemKind.Successor, "retry", true, []);
@@ -641,7 +678,7 @@ public sealed class RunMergeTests
         return merged.Value;
     }
 
-    private static async Task<RunWave.Response> RunTheWave(Scratch scratch, Processes processes, int? buffer = null)
+    private static async Task<RunWave.Response> RunTheWave(Scratch scratch, Processes processes, int? buffer = null, IReadOnlyList<string>? pool = null)
     {
         using var gate = Gate.For(scratch.Root, services =>
         {
@@ -649,7 +686,7 @@ public sealed class RunMergeTests
             services.AddSingleton<IAgentProcess>(processes);
         });
 
-        Result<RunWave.Response> ran = await gate.Send<RunWave.Command, RunWave.Response>(new RunWave.Command(Run, "/plugin", null, buffer));
+        Result<RunWave.Response> ran = await gate.Send<RunWave.Command, RunWave.Response>(new RunWave.Command(Run, "/plugin", pool, buffer));
 
         Assert.IsTrue(ran.IsSuccess, string.Join("; ", ran.Errors.Select(e => e.Message)));
         return ran.Value;

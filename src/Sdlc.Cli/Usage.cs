@@ -197,6 +197,10 @@ internal static class Usage
                                      its list: everything it may take, worked out from the backlog
                                      against its branch, forecast in the waves what waits on what
                                      puts it in, leaving out what waits on work it does not carry.
+                                     Under approval: none it holds what earlier runs left out too,
+                                     once ready again: one left with questions after a commit on
+                                     its plan branch (a steer) or build branch (a remediation),
+                                     and names each that still waits for a person.
                                      The list is all it takes on. Prints the worktree's path alone;
                                      what it will do, its list and the next command go to standard
                                      error. Under approval: required it builds only approved

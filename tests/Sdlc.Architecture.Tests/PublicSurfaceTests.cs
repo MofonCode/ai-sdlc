@@ -564,6 +564,8 @@ public sealed class PublicSurfaceTests
         "Sdlc.Core.Series.DriveSeries",
         "Sdlc.Core.Series.DriveSeries+Command",
         "Sdlc.Core.Series.DriveSeries+Response",
+        "Sdlc.Core.Series.LeftOut",
+        "Sdlc.Core.Series.LeftOut+Standing",
         "Sdlc.Core.Series.SeriesItem",
         "Sdlc.Core.Series.SeriesItemKind",
         "Sdlc.Core.Series.SeriesRecord",

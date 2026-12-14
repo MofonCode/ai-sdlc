@@ -279,7 +279,7 @@ public static class RunReport
         }
 
         text.Append("### Taken out\n\n");
-        text.Append("Each is left out of this pull request rather than holding the rest back (D-235), its work on its own branch. Answer its questions -- with `/sdlc:steer` on its branch -- and a later wave or series carries it through.\n\n");
+        text.Append("Each is left out of this pull request rather than holding the rest back (D-235), its work on its own branch. Answer its questions -- `/sdlc:steer` on its plan branch, `/sdlc:remediate` on its build branch -- and the next series takes it again (D-250).\n\n");
 
         foreach (IGrouping<string, (WaveRecord Wave, TakenOut Taken)> cycle in still)
         {
@@ -371,6 +371,7 @@ public static class RunReport
         SeriesItemKind.Successor => "successor:" + item.Ref,
         SeriesItemKind.Parked => item.Ref + " (parked)",
         SeriesItemKind.Planned => item.Ref + " (planned, carried)",
+        SeriesItemKind.Steered => item.Ref + " (steered, taken up again)",
         _ => item.Ref + " (approved)",
     };
 

@@ -281,19 +281,62 @@ public static class RunWave
                 }
             }
 
-            Result<IReadOnlyList<SeriesScope.Candidate>> candidates = await SeriesScope.Candidates(approval, branch, mediator, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<LeftOut.Standing> leftOut = approval == ApprovalRequirement.None ? await LeftOut.Find(solution.Path, repository, cancellationToken).ConfigureAwait(false) : [];
+            Result<IReadOnlyList<SeriesScope.Candidate>> candidates = await SeriesScope.Candidates(approval, branch, mediator, leftOut, cancellationToken).ConfigureAwait(false);
 
             if (candidates.IsFailed)
             {
                 return candidates.ToResult<WaveRecord>();
             }
 
-            // A series' own cycles planned here and never merged are carried, so none is left planned and unbuilt (D-247).
+            // A series' own cycles planned here and never merged are carried, so none is left planned and unbuilt (D-247);
+            // one also a candidate -- left out and ready again -- is taken once, as the candidate says.
+            List<PoolItem> pool = [.. candidates.Value.Select(candidate => new PoolItem(candidate.Kind, candidate.Ref, candidate.Ready, candidate.WaitsOn))];
+            // One left out with questions nobody answered is never carried: it waits for a person (D-250).
+            HashSet<string> waits = new(leftOut.Where(standing => !standing.Ready).Select(standing => standing.Cycle.ToString()), StringComparer.Ordinal);
             IReadOnlyList<PoolItem> carried = request.Pool is null || approval != ApprovalRequirement.None ? [] : Carried(request.Pool, solution.Path);
-            (WaveKind kind, IReadOnlyList<SeriesItem> items) = Pick(
-                [.. candidates.Value.Select(candidate => new PoolItem(candidate.Kind, candidate.Ref, candidate.Ready, candidate.WaitsOn)), .. carried],
-                request.Pool is null ? null : new HashSet<string>(request.Pool, StringComparer.Ordinal));
+            pool.AddRange(carried.Where(item => !waits.Contains(item.Key) && pool.All(known => known.Key != item.Key)));
+
+            (WaveKind kind, IReadOnlyList<SeriesItem> items) = Pick(pool, request.Pool is null ? null : new HashSet<string>(request.Pool, StringComparer.Ordinal));
+
+            foreach (SeriesItem steered in items.Where(item => item.Kind == SeriesItemKind.Steered))
+            {
+                Result brought = await TakeUp(steered.Ref, record.Id, cancellationToken).ConfigureAwait(false);
+
+                if (brought.IsFailed)
+                {
+                    return brought.ToResult<WaveRecord>();
+                }
+            }
+
             return Result.Ok(record with { Kind = kind, Items = items });
+        }
+
+        /// <summary>
+        /// Brings a steered cycle's documents from its plan branch onto the wave's, as the person left them, and commits
+        /// them: the wave reads them again before it builds (D-250). Its build branch, where it has one, is taken up as it is.
+        /// </summary>
+        private async Task<Result> TakeUp(string cycle, string wave, CancellationToken cancellationToken)
+        {
+            string root = solution.Path;
+            string plan = CycleId.TryParse(cycle, out CycleId? id) ? id.Value.BranchName(CycleBranchKind.Plan) : cycle;
+            string folder = string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, cycle);
+            string? from = new[] { "origin/" + plan, plan }.FirstOrDefault(name => repository.RefExists(root, name));
+
+            if (from is null)
+            {
+                return Result.Fail(string.Create(CultureInfo.InvariantCulture, $"Cycle {cycle} was steered on {plan}, which this clone no longer has."));
+            }
+
+            (int code, string said) = await LongProcess.Git(root, cancellationToken, "checkout", from, "--", folder).ConfigureAwait(false);
+
+            if (code != 0)
+            {
+                return Result.Fail(string.Create(CultureInfo.InvariantCulture, $"Cycle {cycle}'s documents could not be taken from {from}: {said.Trim()}"));
+            }
+
+            await RunGit.Commit(root, string.Create(CultureInfo.InvariantCulture, $"Wave {wave}: takes up {cycle} as steered on {plan}"), cancellationToken, folder).ConfigureAwait(false);
+            return Result.Ok();
         }
 
         /// <summary>Carries every item as far as it goes, then closes the wave -- or stops it partway, on host trouble a wait does not mend.</summary>
@@ -302,6 +345,9 @@ public static class RunWave
             string root = solution.Path;
             Dictionary<string, IReadOnlyList<string>> declared = [];
             HashSet<string> attempted = new(StringComparer.Ordinal);
+
+            // A steered cycle is read again once in a wave, then built: planned, its state is the same as before.
+            HashSet<string> readAgain = new(StringComparer.Ordinal);
             Dictionary<Task<Step>, string> running = [];
             HostPause pause = new();
             bool closing = false;
@@ -335,7 +381,7 @@ public static class RunWave
 
                             string state = StateOf(record, item, root);
 
-                            if (NeedsPlanning(item, state, approval))
+                            if (NeedsPlanning(item, state, approval) && !(item.Kind == SeriesItemKind.Steered && readAgain.Contains(key)))
                             {
                                 if (recordsBusy)
                                 {
@@ -343,6 +389,7 @@ public static class RunWave
                                 }
 
                                 attempted.Add(key);
+                                readAgain.Add(key);
                                 recordsBusy = true;
                                 int number = ++work;
                                 request.Progress.Info("Planning " + key + ".");
@@ -800,9 +847,12 @@ public static class RunWave
         /// <summary>The branch a wave's step commits to, in a worktree of its own.</summary>
         private static string WorkBranch(string wave, int work) => string.Create(CultureInfo.InvariantCulture, $"wave-work/{wave}-{work}");
 
+        // A steered cycle is read again before it is built: its documents changed since anything checked them (D-250).
         private static bool NeedsPlanning(SeriesItem item, string state, ApprovalRequirement approval) =>
             approval == ApprovalRequirement.None
-                ? state is NotStartedState or SeriesStatus.BeingPlanned || (item.Kind == SeriesItemKind.Parked && state == SeriesStatus.ParkedState)
+                ? state is NotStartedState or SeriesStatus.BeingPlanned
+                    || (item.Kind == SeriesItemKind.Parked && state == SeriesStatus.ParkedState)
+                    || (item.Kind == SeriesItemKind.Steered && state == SeriesStatus.Planned)
                 : item.Kind == SeriesItemKind.Parked && state == SeriesStatus.ParkedState;
 
         /// <summary>Plans one item in a worktree of its own, and merges what it committed.</summary>

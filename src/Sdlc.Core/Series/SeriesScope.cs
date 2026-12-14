@@ -48,7 +48,8 @@ public static class SeriesScope
     /// <param name="Left">How many could be reached but are past what the waves times the wave size can hold.</param>
     /// <param name="Outside">How many wait on work the series does not carry.</param>
     /// <param name="Already">Whether the list had been frozen before, and was left as it was.</param>
-    public sealed record Response(SeriesRecord Record, int Left, int Outside, bool Already = false);
+    /// <param name="Waiting">The cycles runs left out that wait for a person before a series takes them again (D-250).</param>
+    public sealed record Response(SeriesRecord Record, int Left, int Outside, bool Already = false, IReadOnlyList<LeftOut.Standing>? Waiting = null);
 
     /// <summary>The list as a person reads it, in the waves it is forecast to take them in.</summary>
     /// <param name="frozen">The list.</param>
@@ -77,6 +78,11 @@ public static class SeriesScope
             }
         }
 
+        foreach (LeftOut.Standing waiting in frozen.Waiting ?? [])
+        {
+            text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Left out, not on it: {waiting.Cycle}, {waiting.Why}."));
+        }
+
         if (frozen.Outside > 0)
         {
             text.AppendLine(string.Create(
@@ -98,15 +104,17 @@ public static class SeriesScope
         SeriesItemKind.Parked when approval == ApprovalRequirement.Required => reference + " (approved, parked)",
         SeriesItemKind.Parked => reference + " (parked)",
         SeriesItemKind.Planned => reference + " (planned, carried)",
+        SeriesItemKind.Steered => reference + " (steered, taken up again)",
         _ => reference + " (approved)",
     };
 
     /// <summary>
     /// Everything the series could take, ready or waiting, against <paramref name="onto"/>: under <c>approval: none</c>
-    /// every parked cycle and successor; under <c>approval: required</c> every approved cycle nothing has built and
-    /// every approved parked cycle. Nearest first, parked and approved cycles before successors at the same distance.
+    /// every parked cycle and successor, and every cycle a run left out that is ready again (D-250); under
+    /// <c>approval: required</c> every approved cycle nothing has built and every approved parked cycle. Nearest first,
+    /// parked and approved cycles before successors at the same distance.
     /// </summary>
-    internal static async Task<Result<IReadOnlyList<Candidate>>> Candidates(ApprovalRequirement approval, string onto, Mediator mediator, CancellationToken cancellationToken)
+    internal static async Task<Result<IReadOnlyList<Candidate>>> Candidates(ApprovalRequirement approval, string onto, Mediator mediator, IReadOnlyList<LeftOut.Standing> leftOut, CancellationToken cancellationToken)
     {
         Result<ReadSuccessors.Response> read = await mediator
             .Send<ReadSuccessors.Query, ReadSuccessors.Response>(new ReadSuccessors.Query(onto), cancellationToken)
@@ -127,6 +135,11 @@ public static class SeriesScope
             candidates.AddRange(read.Value.Successors
                 .Where(standing => standing.State is SuccessorState.Ready or SuccessorState.Waiting)
                 .Select(standing => Of(SeriesItemKind.Successor, standing.Successor.Slug, standing.State, standing.Waits, depth)));
+
+            // What runs left out, once it is ready again: its predecessors merged before it was planned (D-250).
+            candidates.AddRange(leftOut
+                .Where(standing => standing.Ready && candidates.All(known => known.Ref != standing.Cycle.ToString()))
+                .Select(standing => new Candidate(standing.Steered ? SeriesItemKind.Steered : SeriesItemKind.Planned, standing.Cycle.ToString(), true, [], 0)));
         }
         else
         {
@@ -276,7 +289,7 @@ public static class SeriesScope
                     $"Series {id} has taken {read.Value.Waves.Count} wave{(read.Value.Waves.Count == 1 ? string.Empty : "s")} without a list, so it goes on taking whatever is ready: a list is frozen only before the first wave."));
             }
 
-            Result<Response> frozen = await FreezeIn(read.Value, root, mediator, cancellationToken).ConfigureAwait(false);
+            Result<Response> frozen = await FreezeIn(read.Value, root, mediator, repository, cancellationToken).ConfigureAwait(false);
 
             if (frozen.IsFailed)
             {
@@ -293,9 +306,10 @@ public static class SeriesScope
     }
 
     /// <summary>Works out a series' list against its branch, and writes the record with it. Commits nothing.</summary>
-    internal static async Task<Result<Response>> FreezeIn(SeriesRecord record, string root, Mediator mediator, CancellationToken cancellationToken)
+    internal static async Task<Result<Response>> FreezeIn(SeriesRecord record, string root, Mediator mediator, IRepository repository, CancellationToken cancellationToken)
     {
-        Result<IReadOnlyList<Candidate>> candidates = await Candidates(record.Approval, RunBranch.NameOf(RunKind.Series, record.Id), mediator, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<LeftOut.Standing> leftOut = await LeftOut.Find(root, repository, cancellationToken).ConfigureAwait(false);
+        Result<IReadOnlyList<Candidate>> candidates = await Candidates(record.Approval, RunBranch.NameOf(RunKind.Series, record.Id), mediator, leftOut, cancellationToken).ConfigureAwait(false);
 
         if (candidates.IsFailed)
         {
@@ -306,6 +320,6 @@ public static class SeriesScope
         SeriesRecord frozen = record.WithScope(planned.Items);
         await File.WriteAllTextAsync(SeriesRecord.PathIn(root, record.Id), frozen.Write(), cancellationToken).ConfigureAwait(false);
 
-        return Result.Ok(new Response(frozen, planned.Left, planned.Outside));
+        return Result.Ok(new Response(frozen, planned.Left, planned.Outside, Waiting: [.. leftOut.Where(standing => !standing.Ready)]));
     }
 }
