@@ -298,8 +298,9 @@ which then runs it wherever it says -- a container on another operating system, 
 from there (D-242). Two cycles can each pass alone and fail together; a merge the suite fails is undone. **A cycle that cannot be
 saved is taken out** (D-235) — its verification stayed blocked, its merge conflicted, or the suite failed on the
 result — and the rest carry on. It is not abandoned: its branch is pushed with its code and findings, and the run's
-report — `sdlc report --run`, which leads its pull request — has a *Taken out* section saying why and where its work
-is, so you can start a wave or a series from it later. `sdlc backlog` lists what is waiting, and `sdlc series status`
+report — `sdlc report --run`, which leads its pull request — has a *Taken out* section naming each such cycle once:
+how it stopped, why, what you must answer to carry it through, and where its work is, so you can start a wave or a
+series from it later (D-249). `sdlc backlog` lists what is waiting, and `sdlc series status`
 where a series stands.
 
 **A wave holds nothing that depends on anything else in it** (D-236). From what it is handed, a wave takes the ready

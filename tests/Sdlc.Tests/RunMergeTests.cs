@@ -286,6 +286,37 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_cycle_taken_out_with_no_verdict_says_so_and_keeps_why_what_to_answer_and_what_its_build_said()
+    {
+        // A real series took two cycles out 19 times between them as "did not pass its verification": neither build ever
+        // reached a verdict, and each said exactly what a person had to decide, which nothing kept (D-249).
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Wave(First, Second);
+        var processes = new Processes(
+            blocked: Second,
+            noVerdict: true,
+            said: "Cycle did not finish. Two spec cases describe behaviour the page does not have.",
+            noteWhy: "Two spec cases describe behaviour the page does not have.",
+            noteAsks: ["Drop criterion 1's unrouted-path case, or add a not-found page to the plan?"]);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes, buffer: 1);
+
+        TakenOut taken = ran.Record.TakenOut.Single();
+        StringAssert.Contains(taken.Reason, "Cycle " + Second + "'s build stopped before its verification, so it was not merged.");
+        Assert.AreEqual("Two spec cases describe behaviour the page does not have.", taken.Why);
+        CollectionAssert.AreEqual(new[] { "Drop criterion 1's unrouted-path case, or add a not-found page to the plan?" }, taken.Questions!.ToArray());
+        StringAssert.Contains(taken.Said, "Cycle did not finish.");
+        StringAssert.Contains(processes.Prompts.Single(prompt => prompt.Contains("--step stops", StringComparison.Ordinal)), "--note \"");
+
+        WaveRecord reread = (await WaveRecord.Read(scratch.Root, Run, CancellationToken.None)).Value!;
+        Assert.AreEqual(taken.Why, reread.TakenOut.Single().Why, "Kept in the wave's record, so a series' report reads it later.");
+
+        string status = await WaveReport.Render(reread, scratch.Root, CancellationToken.None);
+        StringAssert.Contains(status, "  Why: Two spec cases describe behaviour the page does not have.");
+        StringAssert.Contains(status, "  A person answers: Drop criterion 1's unrouted-path case, or add a not-found page to the plan?");
+    }
+
+    [TestMethod]
     public void A_wave_takes_only_the_ready_blockers_when_there_are_any_most_waited_on_first()
     {
         RunWave.PoolItem retry = new(SeriesItemKind.Successor, "retry", true, []);
@@ -361,7 +392,7 @@ public sealed class RunMergeTests
         string text = RunReport.Render(new RunReport.Response(RunKind.Wave, Run, null, [], [], [], [wave]));
 
         StringAssert.Contains(text, "### Taken out");
-        StringAssert.Contains(text, "- " + Second + ": Cycle " + Second + " conflicts with wave/" + Run + " in src/Totals.cs. Branch: cycle/" + Second + "/build-unattended, pushed.");
+        StringAssert.Contains(text, "- **" + Second + "**\n  - Taken out once. Cycle " + Second + " conflicts with wave/" + Run + " in src/Totals.cs.\n  - Branch: cycle/" + Second + "/build-unattended, pushed.\n");
         StringAssert.Contains(text, "### Blockers found");
         StringAssert.Contains(text, "- successor:price-feed-retry: " + Third + " waits on it.");
         StringAssert.Contains(text, "### Needs a person");
@@ -381,6 +412,32 @@ public sealed class RunMergeTests
         Assert.AreEqual(1, read.Buffer);
         Assert.AreEqual(WaveKind.Blocker, read.Kind);
         Assert.AreEqual("successor:chart", read.Released.Single());
+    }
+
+    [TestMethod]
+    public async Task A_note_says_why_in_one_line_asks_at_most_five_questions_and_is_read_back_only_for_its_cycle()
+    {
+        using var workspace = CycleWorkspace.Create(First);
+        string note = Path.Combine(workspace.Root, "note.json");
+        using var gate = Gate.For(workspace.Root);
+
+        Result<WaveNote.Response> bare = await gate.Send<WaveNote.Command, WaveNote.Response>(new WaveNote.Command(workspace.Cycle.Id, note, "  ", []));
+        Result<WaveNote.Response> many = await gate.Send<WaveNote.Command, WaveNote.Response>(
+            new WaveNote.Command(workspace.Cycle.Id, note, "Why.", [.. Enumerable.Range(1, WaveNote.MostQuestions + 1).Select(n => "Question " + n + "?")]));
+
+        StringAssert.Contains(bare.Errors[0].Message, "Why could it not pass?");
+        StringAssert.Contains(many.Errors[0].Message, "at most 5");
+        Assert.IsFalse(File.Exists(note), "Nothing written on a refusal.");
+
+        Result<WaveNote.Response> written = await gate.Send<WaveNote.Command, WaveNote.Response>(
+            new WaveNote.Command(workspace.Cycle.Id, note, "Two spec cases\n  describe what the page does not do.", ["Drop the case, or plan the page?", " "]));
+
+        Assert.IsTrue(written.IsSuccess, string.Join("; ", written.Errors.Select(e => e.Message)));
+        WaveNote.Response read = (await WaveNote.Read(note, workspace.Cycle.Id, CancellationToken.None))!;
+        Assert.AreEqual("Two spec cases describe what the page does not do.", read.Why, "One line.");
+        CollectionAssert.AreEqual(new[] { "Drop the case, or plan the page?" }, read.Questions.ToArray(), "An empty question is no question.");
+        Assert.IsTrue(CycleId.TryParse(Second, out CycleId? other));
+        Assert.IsNull(await WaveNote.Read(note, other.Value, CancellationToken.None), "A note for another cycle is not this one's.");
     }
 
     [TestMethod]
@@ -634,7 +691,7 @@ public sealed class RunMergeTests
     /// cycle on a blocker, as <c>sdlc wave defer</c> would, when told to; planning a successor opens its cycle and writes
     /// its plan, when told which cycle; anything else does nothing.
     /// </summary>
-    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false) : IAgentProcess
+    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null) : IAgentProcess
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> prompts = new();
         private int running;
@@ -651,6 +708,15 @@ public sealed class RunMergeTests
         {
             string prompt = launch.Arguments[launch.Arguments.ToList().IndexOf("-p") + 1];
             prompts.Enqueue(prompt);
+
+            // A judge that leaves the cycle to be taken out writes the note the wave named, as sdlc wave note does.
+            if (prompt.Contains("--step stops", StringComparison.Ordinal) && noteWhy is not null)
+            {
+                string cycle = prompt.Split(' ')[prompt.Split(' ').ToList().IndexOf("--cycle") + 1];
+                string note = prompt[(prompt.IndexOf("--note \"", StringComparison.Ordinal) + "--note \"".Length)..].TrimEnd('"');
+                await File.WriteAllTextAsync(note, System.Text.Json.JsonSerializer.Serialize(new { cycle, why = noteWhy, questions = noteAsks ?? [] }), cancellationToken);
+                return new AgentExit(0, false, null);
+            }
 
             if (prompt.Contains("--step stops", StringComparison.Ordinal) && deferTo is not null)
             {
@@ -689,11 +755,15 @@ public sealed class RunMergeTests
                 await Task.Delay(300, cancellationToken);
 
                 Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
-                Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/verify.md", Verify(id == blocked ? "blocked" : "pass"));
+                if (!(noVerdict && id == blocked))
+                {
+                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/verify.md", Verify(id == blocked ? "blocked" : "pass"));
+                }
+
                 Scratch.Run(launch.WorkingDirectory, "add -A");
                 Scratch.Run(launch.WorkingDirectory, "commit -m \"Build " + id + "\"");
 
-                return new AgentExit(0, false, null);
+                return new AgentExit(0, false, null) { Said = id == blocked ? said : null };
             }
             finally
             {

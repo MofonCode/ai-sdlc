@@ -8,6 +8,7 @@ using Sdlc.Core.Git;
 using Sdlc.Core.Harvest;
 using Sdlc.Core.Leads;
 using Sdlc.Core.Reports;
+using Sdlc.Core.Runs;
 using Sdlc.Core.Series;
 using Sdlc.Core.Solutions;
 using Sdlc.Core.Successors;
@@ -191,6 +192,75 @@ public sealed class SeriesTests
         string series = Path.GetDirectoryName(started.Value.Worktree)!;
         Assert.AreEqual(Path.GetFullPath(workspace.Root) + ".series", series);
         Directory.Delete(series, recursive: true);
+    }
+
+    [TestMethod]
+    public async Task A_series_report_tells_each_cycle_where_it_ended_and_one_still_out_once_with_why_and_what_to_answer()
+    {
+        // A real series of 11 waves reported 1 passed and 6 taken out when 5 had merged: each cycle read as its first
+        // take-out, one line per take-out, every reason "did not pass its verification" though no build had reached a
+        // verdict, the stuck cycles' deviations missing, and the inferred lines cut where the intent wrapped (D-249).
+        const string FirstWave = "20261121_0940_00";
+        const string SecondWave = "20261121_0950_00";
+        string build = "cycle/" + Second + "/build-unattended";
+
+        using CycleWorkspace workspace = Solution();
+        Lead(workspace, First, "totals");
+        Verify(workspace, First, "pass");
+        Lead(workspace, Second, "chart-data", "## Why\n\nA trader reads the chart's\ndata as live today (inferred). Nobody asked.\n");
+        Record(workspace, SeriesRecord.Start(Run, _now, ApprovalRequirement.None) with
+        {
+            Waves =
+            [
+                new SeriesWave(1, _now, [new SeriesItem(SeriesItemKind.Successor, "totals", First), new SeriesItem(SeriesItemKind.Successor, "chart-data", Second)], _now, FirstWave),
+                new SeriesWave(2, _now, [new SeriesItem(SeriesItemKind.Planned, First, First), new SeriesItem(SeriesItemKind.Planned, Second, Second)], _now, SecondWave),
+            ],
+        });
+
+        string stopped = "Cycle " + Second + " did not pass its verification, so it was not merged. Its work is on " + build + ", pushed.";
+        await (WaveRecord.Start(FirstWave) with
+        {
+            TakenOut = [new TakenOut(First, "Cycle " + First + " did not pass its verification, so it was not merged.", "cycle/" + First + "/build-unattended", true), new TakenOut(Second, stopped, build, true)],
+        }).Write(workspace.Root, CancellationToken.None);
+        await (WaveRecord.Start(SecondWave) with
+        {
+            TakenOut =
+            [
+                new TakenOut(Second, stopped, build, true)
+                {
+                    Why = "Two spec cases describe behaviour the page does not have.",
+                    Questions = ["Drop criterion 1's unrouted-path case, or add a not-found page to the plan?"],
+                },
+            ],
+        }).Write(workspace.Root, CancellationToken.None);
+
+        FakeRepository git = new() { Branch = Branch };
+        git.Refs.Add(build);
+        git.Files[build + ":" + Folder(Second) + "deviations.md"] = "# Deviations\n\n## DEV_01 — Polly for retries\n\nKind: choice\nDeviation: Polly\nInstead of: a loop\nWhy: tested.\n";
+
+        using var gate = Gate.For(workspace.Root, services => services.AddSingleton<IRepository>(git));
+        Result<RunReport.Response> read = await gate.Send<RunReport.Query, RunReport.Response>(
+            new RunReport.Query(RunKind.Series, Run, [Folder(First) + "verify.md", Folder(Second) + "intent.md"]));
+
+        Assert.IsTrue(read.IsSuccess, string.Join("; ", read.Errors.Select(e => e.Message)));
+        string text = RunReport.Render(read.Value);
+        string takenOut = text[text.IndexOf("### Taken out", StringComparison.Ordinal)..];
+
+        StringAssert.Contains(text, "2 cycles on " + Branch + ": 1 passed, 1 taken out.");
+        StringAssert.Contains(text, "History: taken out in wave 1, merged in wave 2.");
+        StringAssert.Contains(text, "History: taken out in waves 1–2.");
+        Assert.IsTrue(text.IndexOf("### Wave 2", StringComparison.Ordinal) < text.IndexOf("#### " + First, StringComparison.Ordinal), "Under the wave it ended in.");
+        StringAssert.Contains(text, "**DEV_01** — Polly for retries", "Read from the cycle's own branch.");
+        StringAssert.Contains(text, "- A trader reads the chart's data as live today (inferred).\n", "The whole sentence, across the wrap, and not the next.");
+
+        Assert.IsFalse(takenOut.Contains("**" + First + "**", StringComparison.Ordinal), "A cycle merged later is not still out.");
+        StringAssert.Contains(takenOut, "- **" + Second + "** — Finance sees the totals\n");
+        StringAssert.Contains(takenOut, "  - Taken out 2 times, last in wave 2. Cycle " + Second + " stopped before its verification, so it was not merged.\n");
+        StringAssert.Contains(takenOut, "  - Why: Two spec cases describe behaviour the page does not have.\n");
+        StringAssert.Contains(takenOut, "    - Drop criterion 1's unrouted-path case, or add a not-found page to the plan?\n");
+        StringAssert.Contains(takenOut, "  - Branch: " + build + ", pushed.\n");
+        Assert.IsFalse(takenOut.Contains("Its work is on", StringComparison.Ordinal), "Where its work is, said once, on the branch line.");
+        StringAssert.Contains(text, "- " + Second + " (taken out)");
     }
 
     [TestMethod]

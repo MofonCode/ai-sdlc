@@ -1625,8 +1625,8 @@ static async Task<int?> BufferOption(CommandLine line, string example)
 }
 
 // A wave: its cycles carried to one branch (D-234). 'run' runs the one checked out here to its end and, unless --no-pr,
-// opens its pull request; 'defer' writes a blocker a wave found and parks the cycle on it (D-235); 'status' says where
-// each item stands.
+// opens its pull request; 'defer' writes a blocker a wave found and parks the cycle on it (D-235); 'note' writes why a
+// cycle is taken out and what a person must answer (D-249); 'status' says where each item stands.
 static async Task<int> WaveCommand(CommandLine line)
 {
     string what = line.Arguments.Count == 0 ? string.Empty : line.Arguments[0].ToUpperInvariant();
@@ -1667,6 +1667,33 @@ static async Task<int> WaveCommand(CommandLine line)
                 return ExitCode.Ok;
             }).ConfigureAwait(false);
 
+        case "NOTE":
+            if (rest.Arguments.Count == 0 || !CycleId.TryParse(rest.Arguments[0], out CycleId? noted)
+                || !line.TryOption("note", out string? note) || !line.TryOption("why", out string? because))
+            {
+                await Console.Error.WriteLineAsync("Which cycle, where does the note go, and why could it not pass? As in 'sdlc wave note 20261121_1000_01 --note <file> --why \"...\" --ask \"...\"'; --ask once per question a person must answer.").ConfigureAwait(false);
+                return ExitCode.Usage;
+            }
+
+            return await Workspace.Run(rest, async workspace =>
+            {
+                Result<Sdlc.Core.Runs.WaveNote.Response> written = await workspace
+                    .Send<Sdlc.Core.Runs.WaveNote.Command, Sdlc.Core.Runs.WaveNote.Response>(
+                        new Sdlc.Core.Runs.WaveNote.Command(noted.Value, note, because, line.Values("ask")))
+                    .ConfigureAwait(false);
+
+                if (written.IsFailed)
+                {
+                    return await Report(written, ExitCode.Refused).ConfigureAwait(false);
+                }
+
+                int asked = written.Value.Questions.Count;
+                await Console.Out.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Noted why {noted.Value} is taken out{(asked == 0 ? string.Empty : $", with {asked} question{(asked == 1 ? string.Empty : "s")} for a person")}. The wave records it with the take-out.")).ConfigureAwait(false);
+                return ExitCode.Ok;
+            }).ConfigureAwait(false);
+
         case "STATUS":
             return await Workspace.Run(rest, async workspace =>
             {
@@ -1684,7 +1711,7 @@ static async Task<int> WaveCommand(CommandLine line)
             }).ConfigureAwait(false);
 
         default:
-            await Console.Error.WriteLineAsync("Which? 'sdlc wave run [--buffer <n>] [--no-pr]', 'sdlc wave defer <cycle> --needs <slug> --what <line> --why <reason>' or 'sdlc wave status [<id>]'.").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("Which? 'sdlc wave run [--buffer <n>] [--no-pr]', 'sdlc wave defer <cycle> --needs <slug> --what <line> --why <reason>', 'sdlc wave note <cycle> --note <file> --why <line> [--ask <question>]...' or 'sdlc wave status [<id>]'.").ConfigureAwait(false);
             return ExitCode.Usage;
     }
 }

@@ -14,6 +14,18 @@ public sealed class CommandLineTests
     }
 
     [TestMethod]
+    public void An_option_given_more_than_once_keeps_every_value_in_order_and_reads_as_its_last()
+    {
+        var line = CommandLine.Parse(["wave", "note", "--ask", "First?", "--ask=Second?", "--why", "Because."]);
+
+        CollectionAssert.AreEqual(new[] { "First?", "Second?" }, line.Values("ask").ToArray());
+        Assert.IsTrue(line.TryOption("ask", out string? last));
+        Assert.AreEqual("Second?", last);
+        Assert.IsEmpty(line.Values("none"));
+        CollectionAssert.AreEqual(new[] { "First?", "Second?" }, line.WithoutFirstArgument().Values("ask").ToArray());
+    }
+
+    [TestMethod]
     public void No_arguments_leaves_the_verb_empty_so_the_caller_can_print_usage()
     {
         var line = CommandLine.Parse([]);

@@ -26,8 +26,11 @@ namespace Sdlc.Core.Reports;
 /// <para><strong>What a run adds is what stopped.</strong> A blocked verification stops only the cycles that depend on
 /// it, so each cycle that did not pass is named with what it held back: the successors that succeed it and the parked
 /// cycles that wait on it, followed through each other.</para>
-/// <para><strong>A series asked nobody</strong>, so every intent line marked <c>(inferred)</c> is listed as not
+/// <para><strong>A series asked nobody</strong>, so every intent sentence marked <c>(inferred)</c> is listed as not
 /// confirmed by anyone. And every rule, decision and successor the report names is shown with its text.</para>
+/// <para><strong>A cycle is reported where it ended</strong> (D-249): passed if it passed in a later wave, under the wave
+/// it ended in, with a line saying what each wave before did with it. A cycle still out is named once, with how often
+/// it was taken out, why, its deviations from its own branch, and what a person must answer to carry it through.</para>
 /// </remarks>
 public static class RunReport
 {
@@ -56,8 +59,9 @@ public static class RunReport
     /// <param name="Outcome">pass, blocked, escalated, abandoned, or planned, not built.</param>
     /// <param name="Lead">Its intent's <c>lead:</c>, when it has one.</param>
     /// <param name="Report">Its own report's facts, when it could be read.</param>
-    /// <param name="Inferred">Every line of its intent marked <c>(inferred)</c>.</param>
-    public sealed record Entry(CycleId Id, string? Headline, string Outcome, string? Lead, BuildReport.Response? Report, IReadOnlyList<string> Inferred);
+    /// <param name="Inferred">Every sentence of its intent marked <c>(inferred)</c>.</param>
+    /// <param name="History">What each wave of a series did with it, in order, when more than one did or one took it out.</param>
+    public sealed record Entry(CycleId Id, string? Headline, string Outcome, string? Lead, BuildReport.Response? Report, IReadOnlyList<string> Inferred, string? History = null);
 
     /// <summary>A cycle that did not pass, and what it held back.</summary>
     /// <param name="Cycle">The cycle.</param>
@@ -73,6 +77,7 @@ public static class RunReport
     /// <param name="Stops">Every cycle that did not pass, with what it held back.</param>
     /// <param name="Named">Every rule, decision and successor the report names, with its text.</param>
     /// <param name="Waves">The run's waves' own records: the wave itself, or each wave of a series (D-234).</param>
+    /// <param name="Unverified">The cycles still taken out whose branch carries no verdict: their builds stopped before verification.</param>
     public sealed record Response(
         RunKind Run,
         string Id,
@@ -80,7 +85,8 @@ public static class RunReport
         IReadOnlyList<Entry> Cycles,
         IReadOnlyList<Stopped> Stops,
         IReadOnlyList<IdTexts.Named> Named,
-        IReadOnlyList<WaveRecord>? Waves = null)
+        IReadOnlyList<WaveRecord>? Waves = null,
+        IReadOnlySet<string>? Unverified = null)
     {
         /// <summary>Whether any cycle's deviations have something wrong with them, which its pull request check refuses.</summary>
         public bool Unsound => Cycles.Any(cycle => cycle.Report is { } report && report.Deviations.Problems.Count > 0);
@@ -126,6 +132,17 @@ public static class RunReport
 
         if (report.Record is { } series)
         {
+            // Each cycle under the last wave that carried it: where it ended, merged or taken out for the last time.
+            Dictionary<string, int> ended = new(StringComparer.Ordinal);
+
+            foreach (SeriesWave wave in series.Waves)
+            {
+                foreach (string held in wave.Items.Select(CycleOf).OfType<string>())
+                {
+                    ended[held] = wave.Number;
+                }
+            }
+
             foreach (SeriesWave wave in series.Waves)
             {
                 text.Append(CultureInfo.InvariantCulture, $"### Wave {wave.Number}\n\n");
@@ -135,7 +152,7 @@ public static class RunReport
 
                 foreach (SeriesItem item in wave.Items)
                 {
-                    Entry? ran = item.Cycle is { } id ? report.Cycles.FirstOrDefault(cycle => cycle.Id.ToString() == id) : null;
+                    Entry? ran = CycleOf(item) is { } id ? report.Cycles.FirstOrDefault(cycle => cycle.Id.ToString() == id) : null;
 
                     if (ran is null)
                     {
@@ -143,7 +160,7 @@ public static class RunReport
                         continue;
                     }
 
-                    if (shown.Add(ran.Id))
+                    if (ended.GetValueOrDefault(ran.Id.ToString()) == wave.Number && shown.Add(ran.Id))
                     {
                         Cycle(text, ran, report.Run);
                     }
@@ -185,21 +202,7 @@ public static class RunReport
             text.Append('\n');
         }
 
-        if (waves.Any(wave => wave.TakenOut.Count > 0))
-        {
-            text.Append("### Taken out\n\n");
-            text.Append("Each did not pass, or did not merge cleanly with the suite green on the result, so it was left out of this pull request rather than holding the rest back (D-235). Its work is on its own branch, to start a wave or a series from later.\n\n");
-
-            foreach (WaveRecord wave in waves)
-            {
-                foreach (TakenOut cycle in wave.TakenOut)
-                {
-                    text.Append(CultureInfo.InvariantCulture, $"- {cycle.Cycle}{In(wave)}: {cycle.Reason} Branch: {cycle.Branch}{(cycle.Pushed ? ", pushed" : ", on this machine only")}.\n");
-                }
-            }
-
-            text.Append('\n');
-        }
+        TakenOutSection(text, report, waves);
 
         if (waves.Any(wave => wave.Alerts is { Count: > 0 }))
         {
@@ -255,10 +258,97 @@ public static class RunReport
         return text.ToString();
     }
 
+    /// <summary>
+    /// The cycles still out at the end, each once (D-249): how often and when, how it stopped, why, what a person must
+    /// answer, and its branch. A cycle taken out and merged later is not here: its history line says it.
+    /// </summary>
+    private static void TakenOutSection(StringBuilder text, Response report, IReadOnlyList<WaveRecord> waves)
+    {
+        HashSet<string> passed = new(report.Cycles.Where(cycle => cycle.Outcome == "pass").Select(cycle => cycle.Id.ToString()), StringComparer.Ordinal);
+        List<IGrouping<string, (WaveRecord Wave, TakenOut Taken)>> still =
+        [
+            .. waves
+                .SelectMany(wave => wave.TakenOut.Select(taken => (Wave: wave, Taken: taken)))
+                .Where(pair => !passed.Contains(pair.Taken.Cycle))
+                .GroupBy(pair => pair.Taken.Cycle, StringComparer.Ordinal),
+        ];
+
+        if (still.Count == 0)
+        {
+            return;
+        }
+
+        text.Append("### Taken out\n\n");
+        text.Append("Each is left out of this pull request rather than holding the rest back (D-235), its work on its own branch. Answer its questions -- with `/sdlc:steer` on its branch -- and a later wave or series carries it through.\n\n");
+
+        foreach (IGrouping<string, (WaveRecord Wave, TakenOut Taken)> cycle in still)
+        {
+            (WaveRecord lastWave, TakenOut last) = cycle.Last();
+            Entry? entry = report.Cycles.FirstOrDefault(known => known.Id.ToString() == cycle.Key);
+            int times = cycle.Count();
+            string when = report.Run == RunKind.Series ? ", last in wave " + NumberOf(report.Record, lastWave.Id) : string.Empty;
+
+            // A record written before builds that never reached a verdict were told apart says so in the old words. On one
+            // line, as a list item must be -- a conflict's reason carries git's own lines -- and without where its work
+            // is, which the branch line says.
+            string reason = string.Join(' ', last.Reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            int whereWork = reason.IndexOf(" Its work is on ", StringComparison.Ordinal);
+            reason = whereWork > 0 ? reason[..whereWork] : reason;
+            reason = report.Unverified?.Contains(cycle.Key) == true
+                ? reason.Replace("did not pass its verification", "stopped before its verification", StringComparison.Ordinal)
+                : reason;
+
+            text.Append(CultureInfo.InvariantCulture, $"- **{cycle.Key}**{(entry?.Headline is { } headline ? " — " + headline : string.Empty)}\n");
+            text.Append(CultureInfo.InvariantCulture, $"  - Taken out {(times == 1 ? "once" : times.ToString(CultureInfo.InvariantCulture) + " times")}{when}. {reason}\n");
+
+            if (last.Why is { } why)
+            {
+                text.Append("  - Why: " + why + "\n");
+            }
+            else if (last.Said is { } said)
+            {
+                text.Append("  - Its build said:\n\n");
+
+                foreach (string line in said.ReplaceLineEndings("\n").Split('\n'))
+                {
+                    text.Append(line.Length == 0 ? "    >\n" : "    > " + line + "\n");
+                }
+
+                text.Append('\n');
+            }
+
+            if (last.Questions is { Count: > 0 } questions)
+            {
+                text.Append("  - To carry it through, a person answers:\n");
+
+                foreach (string question in questions)
+                {
+                    text.Append("    - " + question + "\n");
+                }
+            }
+
+            text.Append(CultureInfo.InvariantCulture, $"  - Branch: {last.Branch}{(last.Pushed ? ", pushed" : ", on this machine only")}.\n");
+        }
+
+        text.Append('\n');
+    }
+
+    /// <summary>A wave's number in its series, or its id when the series' record does not name it.</summary>
+    private static string NumberOf(SeriesRecord? record, string wave) =>
+        record?.Waves.FirstOrDefault(entry => entry.Wave == wave)?.Number.ToString(CultureInfo.InvariantCulture) ?? wave;
+
+    /// <summary>The cycle an item of a wave carried: its own, or the id a cycle item goes by.</summary>
+    private static string? CycleOf(SeriesItem item) => item.Cycle ?? (item.Kind == SeriesItemKind.Successor ? null : item.Ref);
+
     private static void Cycle(StringBuilder text, Entry cycle, RunKind run)
     {
         text.Append(CultureInfo.InvariantCulture, $"#### {cycle.Id}{(cycle.Headline is { } headline ? " — " + headline : string.Empty)}\n\n");
         text.Append(CultureInfo.InvariantCulture, $"Outcome: {cycle.Outcome}.{(cycle.Lead is { } lead ? " From " + lead + "." : string.Empty)}\n\n");
+
+        if (cycle.History is { } history)
+        {
+            text.Append("History: " + history + ".\n\n");
+        }
 
         string sections = cycle.Report is { } report ? BuildReport.Sections(report) : string.Empty;
         text.Append(sections.Length > 0 ? sections : "Nothing to report.\n\n");
@@ -323,8 +413,15 @@ public static class RunReport
                 }
             }
 
-            HashSet<string> leaving = new(waves.SelectMany(wave => wave.TakenOut).Select(cycle => cycle.Cycle), StringComparer.Ordinal);
+            Dictionary<string, TakenOut> leaving = new(StringComparer.Ordinal);
+
+            foreach (TakenOut taken in waves.SelectMany(wave => wave.TakenOut))
+            {
+                leaving[taken.Cycle] = taken;
+            }
+
             List<Entry> entries = [];
+            HashSet<string> unverified = new(StringComparer.Ordinal);
 
             foreach (CycleId id in VerifyChain.ChangedCycles(request.Changed))
             {
@@ -336,13 +433,29 @@ public static class RunReport
                 string intent = cycle.PathOf(ArtifactKind.Intent);
                 string? text = File.Exists(intent) ? await File.ReadAllTextAsync(intent, cancellationToken).ConfigureAwait(false) : null;
 
+                // Where it ended: a cycle taken out and merged in a later wave passed (D-249).
+                string outcome = OutcomeOf(cycle);
+                BuildReport.Response? facts = built.IsSuccess ? built.Value : null;
+
+                if (outcome != "pass" && leaving.TryGetValue(id.ToString(), out TakenOut? taken))
+                {
+                    outcome = SeriesStatus.TakenOutState;
+                    (facts, bool verdict) = FromBranch(cycle, taken.Branch, facts);
+
+                    if (!verdict)
+                    {
+                        unverified.Add(id.ToString());
+                    }
+                }
+
                 entries.Add(new Entry(
                     id,
                     text is null ? null : ArtifactOutlineReader.Read(text).Headline,
-                    leaving.Contains(id.ToString()) ? SeriesStatus.TakenOutState : OutcomeOf(cycle),
+                    outcome,
                     text is null ? null : SeriesRecord.LeadOf(text, intent),
-                    built.IsSuccess ? built.Value : null,
-                    text is null ? [] : Inferred(text)));
+                    facts,
+                    text is null ? [] : Inferred(text),
+                    request.Run == RunKind.Series ? History(record, waves, id.ToString(), outcome == "pass") : null));
             }
 
             List<Stopped> stops = [];
@@ -356,7 +469,7 @@ public static class RunReport
                     .Select(entry => new Stopped(entry.Id, entry.Outcome, HeldBack(backlog, entry.Id))));
             }
 
-            Response report = new(request.Run, request.Id, record, entries, stops, [], waves);
+            Response report = new(request.Run, request.Id, record, entries, stops, [], waves, unverified);
 
             Result<IdTexts.Response> named = await mediator
                 .Send<IdTexts.Query, IdTexts.Response>(new IdTexts.Query(IdTexts.Find(Body(report))), cancellationToken)
@@ -365,6 +478,93 @@ public static class RunReport
             return named.IsFailed
                 ? named.ToResult<Response>()
                 : Result.Ok(report with { Named = named.Value.Named });
+        }
+
+        /// <summary>
+        /// A taken-out cycle's report as its own branch has it -- its deviations are there, never on the run's branch -- and
+        /// whether that branch carries a verdict at all (D-249). The run's branch's copy stands when the branch is gone.
+        /// </summary>
+        private (BuildReport.Response? Report, bool Verdict) FromBranch(Cycle cycle, string branch, BuildReport.Response? here)
+        {
+            string root = solution.Path;
+
+            if (!repository.IsRepository(root) || new[] { branch, "origin/" + branch }.FirstOrDefault(name => repository.RefExists(root, name)) is not { } at)
+            {
+                return (here, true);
+            }
+
+            string folder = string.Join('/', Cycles.Cycle.SdlcDirectoryName, Cycles.Cycle.CyclesDirectoryName, cycle.Id.ToString());
+            bool verdict = repository.PathExistsAt(root, at, folder + "/" + Cycles.Cycle.FileNameOf(ArtifactKind.Verify));
+
+            return repository.ReadAt(root, at, folder + "/" + DeviationsFile.FileName) is { } deviations
+                ? (new BuildReport.Response(cycle, CycleDeviations.Parse(deviations), here?.Concerns ?? []), verdict)
+                : (here, verdict);
+        }
+
+        /// <summary>
+        /// What each wave of a series did with a cycle, in order, consecutive waves that did the same thing run together:
+        /// <c>taken out in waves 1–3, merged in wave 4</c>. Null when one wave carried it and did not take it out.
+        /// </summary>
+        private static string? History(SeriesRecord? record, IReadOnlyList<WaveRecord> waves, string cycle, bool passed)
+        {
+            if (record is null)
+            {
+                return null;
+            }
+
+            List<SeriesWave> held = [.. record.Waves.Where(wave => wave.Items.Any(item => CycleOf(item) == cycle))];
+            List<(int Wave, string Did)> done = [];
+
+            foreach (SeriesWave wave in held)
+            {
+                WaveRecord? own = waves.FirstOrDefault(known => known.Id == wave.Wave);
+                string? did = own?.TakenOut.Any(taken => taken.Cycle == cycle) == true ? "taken out"
+                    : own?.Released.Contains(cycle, StringComparer.Ordinal) == true ? "released unstarted"
+                    : own?.Opened.Any(opened => opened.For == cycle) == true ? "parked on a blocker it found"
+                    : passed && wave == held[^1] ? "merged"
+                    : null;
+
+                if (did is not null)
+                {
+                    done.Add((wave.Number, did));
+                }
+            }
+
+            if (done.Count == 0 || (done.Count == 1 && done[0].Did != "taken out"))
+            {
+                return null;
+            }
+
+            List<string> runs = [];
+            int start = 0;
+
+            for (int index = 1; index <= done.Count; index++)
+            {
+                if (index < done.Count && done[index].Did == done[start].Did)
+                {
+                    continue;
+                }
+
+                runs.Add(done[start].Did + " in " + Waves([.. done.Skip(start).Take(index - start).Select(entry => entry.Wave)]));
+                start = index;
+            }
+
+            return string.Join(", ", runs);
+        }
+
+        /// <summary>Wave numbers as a person reads them: <c>wave 2</c>, <c>waves 3–8</c>, <c>waves 1, 4</c>.</summary>
+        private static string Waves(List<int> numbers)
+        {
+            if (numbers.Count == 1)
+            {
+                return "wave " + numbers[0].ToString(CultureInfo.InvariantCulture);
+            }
+
+            bool unbroken = numbers.Zip(numbers.Skip(1)).All(pair => pair.Second == pair.First + 1);
+
+            return "waves " + (unbroken
+                ? numbers[0].ToString(CultureInfo.InvariantCulture) + "–" + numbers[^1].ToString(CultureInfo.InvariantCulture)
+                : string.Join(", ", numbers.Select(number => number.ToString(CultureInfo.InvariantCulture))));
         }
 
         // Judged against the run's branch when this clone has it, else the integration branch: what depends on a cycle
@@ -421,18 +621,84 @@ public static class RunReport
             return held;
         }
 
-        /// <summary>Every line of an intent's body marked <c>(inferred)</c>: what was suggested and nobody confirmed.</summary>
+        /// <summary>
+        /// Every sentence of an intent's body marked <c>(inferred)</c>: what was suggested and nobody confirmed. Read as
+        /// sentences, never lines: an intent wraps its paragraphs, and a wrapped line is a fragment nobody can answer.
+        /// </summary>
         private static List<string> Inferred(string intent)
         {
             string body = Frontmatter.Read(intent, "intent.md") is { IsSuccess: true } split ? split.Value.Body : intent;
 
-            return
-            [
-                .. body.ReplaceLineEndings("\n").Split('\n')
-                    .Where(line => line.Contains("(inferred)", StringComparison.OrdinalIgnoreCase))
-                    .Select(line => line.Trim().TrimStart('-', '*', ' ').Trim())
-                    .Where(line => line.Length > 0),
-            ];
+            return [.. Blocks(body).SelectMany(Sentences).Where(sentence => sentence.Contains("(inferred)", StringComparison.OrdinalIgnoreCase))];
+        }
+
+        /// <summary>A body's paragraphs and list items, each joined onto one line, its list marker dropped; a heading stands alone.</summary>
+        private static List<string> Blocks(string body)
+        {
+            List<string> blocks = [];
+            List<string> block = [];
+
+            void Close()
+            {
+                if (block.Count > 0)
+                {
+                    blocks.Add(string.Join(' ', block));
+                    block.Clear();
+                }
+            }
+
+            foreach (string raw in body.ReplaceLineEndings("\n").Split('\n'))
+            {
+                string line = raw.Trim();
+                bool item = line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal);
+
+                if (line.Length == 0 || item || line.StartsWith('#'))
+                {
+                    Close();
+                }
+
+                if (line.StartsWith('#'))
+                {
+                    blocks.Add(line);
+                }
+                else if (line.Length > 0)
+                {
+                    block.Add(item ? line[2..].Trim() : line);
+                }
+            }
+
+            Close();
+            return blocks;
+        }
+
+        /// <summary>A paragraph's sentences: each ends at a full stop, question or exclamation mark followed by a space.</summary>
+        private static List<string> Sentences(string block)
+        {
+            List<string> sentences = [];
+            int start = 0;
+
+            for (int index = 0; index < block.Length - 1; index++)
+            {
+                if (block[index] is '.' or '?' or '!' && block[index + 1] == ' ' && !Abbreviated(block, index))
+                {
+                    sentences.Add(block[start..(index + 1)].Trim());
+                    start = index + 2;
+                }
+            }
+
+            if (block[start..].Trim() is { Length: > 0 } rest)
+            {
+                sentences.Add(rest);
+            }
+
+            return sentences;
+        }
+
+        /// <summary>Whether a full stop ends an abbreviation -- e.g., i.e., vs., etc. -- rather than a sentence.</summary>
+        private static bool Abbreviated(string block, int stop)
+        {
+            string word = block[(block.LastIndexOf(' ', stop) + 1)..(stop + 1)];
+            return word is "e.g." or "i.e." or "vs." or "etc." or "cf.";
         }
     }
 }
