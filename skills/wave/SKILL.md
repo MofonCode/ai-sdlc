@@ -173,6 +173,7 @@ command is final. One plain command per shell call.
 |---|---|
 | `successor:<slug>` | run **`intent`** with `--from successor:<slug> --unattended`; it opens the cycle and suggests its intent, what it inferred left marked `(inferred)`. Then **`to-plan`** with `<cycle id> --unattended`: that cycle's spec and plan, each with its loop and its parking check |
 | a parked cycle's id | `sdlc unpark <id> --onto wave/<wave id>`, then **`to-plan`** with `<id> --unattended`: its spec and plan read again against the code that exists now. Under `approval: required`, one the loop changes has lost its approval and stops |
+| any other cycle's id | a cycle a run left out, being planned, or steered since on its plan branch and already brought onto this branch by the wave (D-250): **`to-plan`** with `<id> --unattended`, from where its documents stand, so what the person changed is checked before it is built |
 
 **A cycle the parking check parks** -- its plan needs a file only another unmerged plan creates -- is left parked: the
 wave closes and a later wave takes it back. **A cycle `to-plan` cannot settle** stops where it is, with its reason.

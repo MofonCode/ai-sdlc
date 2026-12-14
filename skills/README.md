@@ -677,7 +677,7 @@ wave approved and not built, that wave.
 
 | Parameter | Description |
 |---|---|
-| `--unattended --step plan --item <key>` | plan one item, `successor:<slug>` or a parked cycle's id: its intent suggested, then `to-plan` for that cycle. `sdlc wave run` passes it; a person never types it |
+| `--unattended --step plan --item <key>` | plan one item, `successor:<slug>`, a parked cycle's id, or the id of a cycle an earlier run left out -- steered since, or left being planned (D-250): its intent suggested where it has none, then `to-plan` for that cycle. `sdlc wave run` passes it; a person never types it |
 | `--unattended --step stops --cycle <id> --stops <file> --note <file>` | judge one cycle that stopped: when it needs work no cycle covers, write that blocker with `sdlc wave defer` and park the cycle on it (D-235); otherwise leave it to be taken out, writing with `sdlc wave note` why and what a person must answer to carry it through (D-249) |
 
 #### Output
@@ -732,7 +732,10 @@ list can be worked unattended. **A series handles waves, never cycles** (D-234):
 for it to close, merges it into the series' branch and tests the result, and starts the next. **Each wave carries its
 own cycles** and holds nothing that depends on anything else in it: blockers first, while there are any, then
 everything ready (D-236). What it may do follows the approval setting: under `approval: none` it plans and builds
-asking nobody; under `approval: required` it plans nothing and builds only cycles a person approved.
+asking nobody; under `approval: required` it plans nothing and builds only cycles a person approved. **Under
+`approval: none` it also takes what earlier runs left out, once it is ready again** (D-250): a cycle taken out or stopped
+with questions comes back after a person steers it on its plan branch or remediates it on its build branch, and one
+waiting for its answers is never taken twice in a series, so its waves go on to what is ready.
 
 | | |
 |---|---|

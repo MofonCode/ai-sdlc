@@ -347,8 +347,13 @@ every parked cycle that waits on it stays waiting. The run's report — `sdlc re
 why, and what you must answer to carry it through** (D-249): the step that judges a stopped cycle reads what its build
 handed back and notes both, and when nothing judged it the build's own last words stand in. The report names a cycle
 still out once, however many waves took it out, with its deviations from its branch; one taken out and merged later
-reads as passed, with a history line. **To carry it through, answer its questions** — with `/sdlc:steer` on its branch
-when a document must change — then start a wave or a series from it. Nothing is abandoned; you may abandon it yourself. **A series gives it one more try** (D-247): its next wave takes the cycle back and
+reads as passed, with a history line. **To carry it through, answer its questions, then run the next series** (D-250):
+`/sdlc:steer` on its plan branch when a document must change, `/sdlc:remediate` on its build branch when the code must.
+The next series takes it once either branch has a commit since the wave that took it out closed — a steered one from
+its plan branch, read again before it is built — and leaves one nobody answered off its list, saying it waits for you.
+Within a series, a cycle taken out with questions is never taken again, so the waves go on to what is ready. The same
+holds for a cycle a wave stopped in planning and carried off to its plan branch. Nothing is abandoned; you may abandon
+it yourself. **A series gives it one more try** (D-247): its next wave takes the cycle back and
 carries on its build branch with the series' latest merged in, so a cause mended since — a test the whole wave
 tripped on — no longer holds it. Taken out a second time with a verdict, it stays out. A build stopped before any
 verdict — Docker down, a merge that would not take — spends no try (D-248), and a wave that only took out such builds

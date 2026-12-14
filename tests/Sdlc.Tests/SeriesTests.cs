@@ -195,6 +195,62 @@ public sealed class SeriesTests
     }
 
     [TestMethod]
+    public async Task What_runs_left_out_is_ready_again_when_nothing_was_asked_or_a_person_changed_it_since()
+    {
+        // The life cycle is series, steer or remediate, series: a real series left two cycles taken out and one stopped in
+        // planning, and no later series would ever take them, because a started cycle is neither a successor nor parked.
+        const string Closing = "20261121_0940_00";
+        const string Fourth = "20261121_1000_03";
+        const string Fifth = "20261121_1000_04";
+        const string Sixth = "20261121_1000_05";
+        DateTimeOffset after = _now.AddHours(1);
+
+        using CycleWorkspace workspace = Solution();
+
+        foreach (string id in new[] { First, Second, Third, Fourth })
+        {
+            Lead(workspace, id, "slug-" + id[^1]);
+            CycleWorkspace.WriteRaw(new Cycle(Parse(id), workspace.Root).PathOf(ArtifactKind.Plan), "# plan\n");
+        }
+
+        await (WaveRecord.Start(Closing) with
+        {
+            Closed = _now,
+            TakenOut =
+            [
+                new TakenOut(Second, "Cycle stopped before its verification.", "cycle/" + Second + "/build-unattended", true) { Questions = ["Drop the case?"] },
+                new TakenOut(Third, "Cycle stopped before its verification.", "cycle/" + Third + "/build-unattended", true) { Questions = ["Which side stands?"] },
+                new TakenOut(Fourth, "Cycle's branch cannot take the wave's latest.", "cycle/" + Fourth + "/build-unattended", true),
+            ],
+            Stopped = [new Sdlc.Core.Runs.Stopped("successor:sign-in", "Two blockers need a person.")],
+        }).Write(workspace.Root, CancellationToken.None);
+
+        FakeRepository git = new() { Branch = Branch };
+        string signIn = "origin/cycle/" + Fifth + "/plan";
+        string own = "origin/cycle/" + Sixth + "/plan";
+        git.Refs.UnionWith([signIn, own, "origin/cycle/" + Second + "/plan", "cycle/" + Third + "/build-unattended"]);
+        git.Files[signIn + ":" + Folder(Fifth) + "intent.md"] = "---\ncycle: " + Fifth + "\nlead: successor:sign-in\n---\n\n# Traders sign in\n";
+        git.Files[own + ":" + Folder(Sixth) + "intent.md"] = "---\ncycle: " + Sixth + "\n---\n\n# A person's own planning\n";
+        git.Touched["origin/cycle/" + Second + "/plan:" + Folder(Second).TrimEnd('/')] = ("steer", after);
+        git.Touched["cycle/" + Third + "/build-unattended:."] = ("remediate", after);
+        git.Touched[signIn + ":" + Folder(Fifth).TrimEnd('/')] = ("carried off", _now.AddMinutes(-5));
+
+        IReadOnlyList<LeftOut.Standing> found = await LeftOut.Find(workspace.Root, git, CancellationToken.None);
+        LeftOut.Standing Of(string id) => found.Single(standing => standing.Cycle.ToString() == id);
+
+        Assert.IsTrue(Of(First).Ready, "Left planned and never taken out: ready.");
+        Assert.IsTrue(Of(Second).Ready && Of(Second).Steered, "Taken out with questions, then steered on its plan branch.");
+        Assert.IsTrue(Of(Third).Ready && !Of(Third).Steered, "Taken out with questions, then remediated on its build branch.");
+        Assert.IsTrue(Of(Fourth).Ready, "Taken out with nothing to ask: it gets a try.");
+        Assert.IsFalse(Of(Fifth).Ready, "Stopped in planning, and nobody steered it since: it waits.");
+        StringAssert.Contains(Of(Fifth).Why, "waits for a person: steer it on cycle/" + Fifth + "/plan");
+        Assert.IsFalse(found.Any(standing => standing.Cycle.ToString() == Sixth), "A plan branch no run left out is a person's own.");
+
+        git.Touched[signIn + ":" + Folder(Fifth).TrimEnd('/')] = ("answered", after);
+        Assert.IsTrue((await LeftOut.Find(workspace.Root, git, CancellationToken.None)).Single(standing => standing.Cycle.ToString() == Fifth).Steered, "Answered on its plan branch: taken from there.");
+    }
+
+    [TestMethod]
     public async Task A_series_report_tells_each_cycle_where_it_ended_and_one_still_out_once_with_why_and_what_to_answer()
     {
         // A real series of 11 waves reported 1 passed and 6 taken out when 5 had merged: each cycle read as its first
