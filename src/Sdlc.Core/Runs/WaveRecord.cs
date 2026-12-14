@@ -15,10 +15,26 @@ namespace Sdlc.Core.Runs;
 /// starts a wave from it later. The wave carries on without it.
 /// </remarks>
 /// <param name="Cycle">The cycle.</param>
-/// <param name="Reason">Why, in a sentence.</param>
+/// <param name="Reason">How it stopped, in a sentence the binary writes: no verdict, a blocked one, a conflict, a red suite.</param>
 /// <param name="Branch">The branch its work is on.</param>
 /// <param name="Pushed">Whether that branch reached the remote.</param>
-public sealed record TakenOut(string Cycle, string Reason, string Branch, bool Pushed);
+public sealed record TakenOut(string Cycle, string Reason, string Branch, bool Pushed)
+{
+    /// <summary>
+    /// Why it could not pass, in the judge's line: what the build met, which <see cref="Reason"/> cannot say. Null when
+    /// nothing judged it, or the judge wrote no note.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Why { get; init; }
+
+    /// <summary>What a person must answer before a later run can carry it through, each a question; null when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Questions { get; init; }
+
+    /// <summary>What its build handed back at the end, cut to a few lines; null when it said nothing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Said { get; init; }
+}
 
 /// <summary>A blocker a wave found: work no cycle covered, written as a successor that blocks the cycle it held up (D-235).</summary>
 /// <param name="Successor">The successor's slug.</param>

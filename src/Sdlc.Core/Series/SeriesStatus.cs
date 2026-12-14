@@ -209,7 +209,7 @@ public static class SeriesStatus
 
             foreach (Runs.TakenOut cycle in own.TakenOut)
             {
-                text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  taken out: {cycle.Cycle} -- {cycle.Reason} Branch: {cycle.Branch}{(cycle.Pushed ? ", pushed" : ", on this machine only")}."));
+                text.Append(Runs.WaveReport.TakenOutLines(cycle, "  taken out: "));
             }
 
             foreach (Runs.Stopped stopped in own.Stopped)

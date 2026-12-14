@@ -616,9 +616,23 @@ public static class RunWave
 
             // A cycle that did not make it is judged once, where nobody approves plans: the blocker it needs is written
             // and it is parked on it, or it is taken out.
+            WaveNote.Response? noted = null;
+
             if (approval == ApprovalRequirement.None && CycleId.TryParse(step.Key, out CycleId? stopped))
             {
-                Step judged = await Merged(await JudgeStep(record, stopped.Value, step, request, branch, work, cancellationToken).ConfigureAwait(false), record.Id, cancellationToken).ConfigureAwait(false);
+                string note = Path.Combine(Path.GetTempPath(), "sdlc-note-" + Guid.NewGuid().ToString("N") + ".json");
+                Step judged;
+
+                try
+                {
+                    judged = await Merged(await JudgeStep(record, stopped.Value, step, request, branch, work, note, cancellationToken).ConfigureAwait(false), record.Id, cancellationToken).ConfigureAwait(false);
+                    noted = await WaveNote.Read(note, stopped.Value, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    File.Delete(note);
+                }
+
                 record = await Resolved(record, cancellationToken).ConfigureAwait(false);
 
                 // Nothing judged it: the host was out. Its build is taken up again once the host is back, never taken out
@@ -656,7 +670,16 @@ public static class RunWave
                 }
             }
 
-            record = record with { TakenOut = [.. record.TakenOut, new TakenOut(step.Key, step.Detail, step.Branch!, step.Pushed)] };
+            // How it stopped is the binary's; why, and what a person must answer, the judge's note; what the build said, kept
+            // so a take-out nobody judged still says something of its own (D-249).
+            TakenOut taken = new(step.Key, step.Detail, step.Branch!, step.Pushed)
+            {
+                Why = noted?.Why,
+                Questions = noted is { Questions.Count: > 0 } ? noted.Questions : null,
+                Said = Cut(step.Said),
+            };
+
+            record = record with { TakenOut = [.. record.TakenOut, taken] };
             await Save(record, "takes out " + step.Key, cancellationToken).ConfigureAwait(false);
             request.Progress.Warning(step.Detail + " Taken out.");
             return (record, false, null);
@@ -745,6 +768,35 @@ public static class RunWave
                 : failure + " It said: " + handed;
         }
 
+        /// <summary>What a build handed back, cut to what a report can carry: its last paragraphs, whole, within a bound.</summary>
+        private static string? Cut(string? said)
+        {
+            const int Longest = 1500;
+
+            if (said?.Trim() is not { Length: > 0 } text)
+            {
+                return null;
+            }
+
+            if (text.Length <= Longest)
+            {
+                return text;
+            }
+
+            // The end is where a build says how it ended and what it needs; keep whole paragraphs from there back.
+            string[] paragraphs = text.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+            List<string> kept = [];
+            int length = 0;
+
+            for (int index = paragraphs.Length - 1; index >= 0 && length + paragraphs[index].Length <= Longest; index--)
+            {
+                kept.Insert(0, paragraphs[index].Trim());
+                length += paragraphs[index].Length + 2;
+            }
+
+            return kept.Count > 0 ? "... " + string.Join("\n\n", kept) : "... " + text[^Longest..].TrimStart();
+        }
+
         /// <summary>The branch a wave's step commits to, in a worktree of its own.</summary>
         private static string WorkBranch(string wave, int work) => string.Create(CultureInfo.InvariantCulture, $"wave-work/{wave}-{work}");
 
@@ -771,7 +823,7 @@ public static class RunWave
         }
 
         /// <summary>Judges one stopped cycle in a worktree of its own, and merges what it committed.</summary>
-        private async Task<Step> JudgeStep(WaveRecord record, CycleId cycle, Step stopped, Command request, string branch, int work, CancellationToken cancellationToken)
+        private async Task<Step> JudgeStep(WaveRecord record, CycleId cycle, Step stopped, Command request, string branch, int work, string note, CancellationToken cancellationToken)
         {
             string file = Path.Combine(Path.GetTempPath(), "sdlc-stops-" + Guid.NewGuid().ToString("N") + ".md");
 
@@ -798,7 +850,7 @@ public static class RunWave
                     record.Id,
                     work,
                     cycle.ToString(),
-                    _ => WaveSteps.PromptFor(record.Id, WaveStep.Stops, cycle.ToString(), file),
+                    _ => WaveSteps.PromptFor(record.Id, WaveStep.Stops, cycle.ToString(), file, note),
                     request.PluginDirectory,
                     "judging cycle " + cycle,
                     planning: false,
@@ -906,12 +958,15 @@ public static class RunWave
                     ? exit.Value.Said ?? exit.Value.Problem
                     : string.Join("\n\n", new[] { exit.Value.Said ?? exit.Value.Problem, BuildRun.RenderRefused(exit.Value.Refused) }.OfType<string>());
 
+                // A verdict that did not pass and no verdict at all are told apart: the second never reached verification (D-249).
                 if (!Passed(root, build, verify))
                 {
                     return await Leave(
                         id,
                         build,
-                        string.Create(CultureInfo.InvariantCulture, $"Cycle {id} did not pass its verification, so it was not merged."),
+                        repository.PathExistsAt(root, build, verify)
+                            ? string.Create(CultureInfo.InvariantCulture, $"Cycle {id} did not pass its verification, so it was not merged.")
+                            : string.Create(CultureInfo.InvariantCulture, $"Cycle {id}'s build stopped before its verification, so it was not merged."),
                         said,
                         cancellationToken).ConfigureAwait(false);
                 }

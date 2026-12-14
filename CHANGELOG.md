@@ -9,6 +9,31 @@ Why each change was made is `CONCEPT.md`'s, cited here by decision id rather tha
 number moves is in [`AGENTS.md`](AGENTS.md), under Releasing: a **minor** is where a change that can make a
 cycle block, or changes what a person or a stage writes, is announced.
 
+## 0.67
+
+**A run's report says what happened to each cycle, and what it needs** (D-249). A real series of 11 waves merged five
+cycles and reported one passed and six taken out. Each cycle read as its first take-out, and two of them were listed 19
+times between them as "did not pass its verification", though neither build had ever reached a verdict. Both builds had
+also said exactly what a person had to decide, and nothing kept it. Now:
+
+- **A cycle is reported where it ended.** One taken out and merged later counts as passed, under the wave it ended in,
+  with a line saying what each wave before did with it: *taken out in wave 1, released unstarted in wave 2, merged in
+  wave 3*.
+- **A cycle still out is named once**, with how many times and the last wave, how it stopped, **why**, and **what a
+  person must answer** to carry it through, then its branch. Its deviations are read from that branch rather than
+  shown as "Nothing to report".
+- **A build with no verdict says so**: *its build stopped before its verification*, never *did not pass* it. A report
+  of an older series corrects its own records the same way.
+- **The unconfirmed inferences are whole sentences**, not lines cut where the intent wrapped.
+
+The why and the questions come from the step that judges a stopped cycle, which already reads what its build handed
+back: it writes them with the new `sdlc wave note`, and the wave keeps them in `wave.json` beside the build's own last
+words. `sdlc wave status` and `sdlc series status` show them too.
+
+**What moving to it asks.** Nothing. A series or wave run under it records the why and the questions for every cycle it
+takes out; records written before it show how each cycle stopped, corrected where no verdict was reached, without the
+why. `wave.json` gains three optional fields per take-out, `why`, `questions` and `said`, which an older binary ignores.
+
 ## 0.66
 
 **A series survives a broken machine** (D-248). A real series' take-backs ran while Docker was down: every build stopped

@@ -196,6 +196,7 @@ public static class SdlcServices
         services.AddRunWaveRequestHandler();
         services.AddWaveStepsRequestHandler();
         services.AddWaveDeferRequestHandler();
+        services.AddWaveNoteRequestHandler();
 
         // The reading halves. A constraint stops a cycle doing something; a decision stops it
         // re-deciding something, and a theme stops it inventing a colour. All three are rendered on

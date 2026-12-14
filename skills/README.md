@@ -667,7 +667,7 @@ is run (D-234): unattended, in a process the wave starts, it plans one item or j
 ```
 /sdlc:wave
 /sdlc:wave <wave id> --unattended --step plan --item <key>
-/sdlc:wave <wave id> --unattended --step stops --cycle <id> --stops <file>
+/sdlc:wave <wave id> --unattended --step stops --cycle <id> --stops <file> --note <file>
 ```
 
 #### Parameters
@@ -678,7 +678,7 @@ wave approved and not built, that wave.
 | Parameter | Description |
 |---|---|
 | `--unattended --step plan --item <key>` | plan one item, `successor:<slug>` or a parked cycle's id: its intent suggested, then `to-plan` for that cycle. `sdlc wave run` passes it; a person never types it |
-| `--unattended --step stops --cycle <id> --stops <file>` | judge one cycle that stopped: when it needs work no cycle covers, write that blocker with `sdlc wave defer` and park the cycle on it (D-235); otherwise leave it to be taken out |
+| `--unattended --step stops --cycle <id> --stops <file> --note <file>` | judge one cycle that stopped: when it needs work no cycle covers, write that blocker with `sdlc wave defer` and park the cycle on it (D-235); otherwise leave it to be taken out, writing with `sdlc wave note` why and what a person must answer to carry it through (D-249) |
 
 #### Output
 

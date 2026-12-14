@@ -121,14 +121,36 @@ public static class CycleDeviations
 
         string path = DeviationsFile.PathOf(cycle);
 
-        if (!File.Exists(path))
+        return File.Exists(path)
+            ? await Read(cycle, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false)
+            : DeviationsState.None;
+    }
+
+    /// <summary>
+    /// A cycle's deviations as a report shows them, from a file read somewhere other than the working copy: a taken-out
+    /// cycle's own branch (D-249). Nobody has accepted or declined them there, and what is wrong with them is its own
+    /// pull request's to say, so each stands as written and no problem is checked.
+    /// </summary>
+    /// <param name="text">The file's text.</param>
+    /// <returns>The state, or one carrying why the file does not parse.</returns>
+    public static DeviationsState Parse(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        Result<IReadOnlyList<Deviation>> parsed = DeviationsFile.Parse(text, DeviationsFile.FileName);
+
+        if (parsed.IsFailed)
         {
-            return DeviationsState.None;
+            return new DeviationsState(true, [], [.. parsed.Errors.Select(error => error.Message)], []);
         }
 
-        Result<IReadOnlyList<Deviation>> parsed = DeviationsFile.Parse(
-            await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false),
-            DeviationsFile.FileName);
+        List<DeviationState> states = Stand(parsed.Value, null);
+        return new DeviationsState(true, states, [], Circles(states));
+    }
+
+    private static async Task<DeviationsState> Read(Cycle cycle, string text, CancellationToken cancellationToken)
+    {
+        Result<IReadOnlyList<Deviation>> parsed = DeviationsFile.Parse(text, DeviationsFile.FileName);
 
         if (parsed.IsFailed)
         {

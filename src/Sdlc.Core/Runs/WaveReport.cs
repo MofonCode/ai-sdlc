@@ -58,7 +58,7 @@ public static class WaveReport
 
         foreach (TakenOut cycle in record.TakenOut)
         {
-            text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Taken out: {cycle.Cycle} -- {cycle.Reason} Branch: {cycle.Branch}{(cycle.Pushed ? ", pushed" : ", on this machine only")}."));
+            text.Append(TakenOutLines(cycle, "Taken out: "));
         }
 
         foreach (Stopped stopped in record.Stopped)
@@ -69,6 +69,35 @@ public static class WaveReport
         if (record.Released.Count > 0)
         {
             text.AppendLine("Released, never started, for a later wave: " + string.Join(", ", record.Released) + ".");
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// A take-out as a status shows it: how it stopped and its branch, then why and what a person must answer, when the
+    /// judge noted them (D-249).
+    /// </summary>
+    /// <param name="cycle">The take-out.</param>
+    /// <param name="lead">What its first line starts with; the lines after it are indented past where the lead starts.</param>
+    /// <returns>The lines, each ending in a newline.</returns>
+    public static string TakenOutLines(TakenOut cycle, string lead)
+    {
+        ArgumentNullException.ThrowIfNull(cycle);
+        ArgumentNullException.ThrowIfNull(lead);
+
+        StringBuilder text = new();
+        string under = new string(' ', lead.Length - lead.TrimStart().Length) + "  ";
+        text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{lead}{cycle.Cycle} -- {cycle.Reason} Branch: {cycle.Branch}{(cycle.Pushed ? ", pushed" : ", on this machine only")}."));
+
+        if (cycle.Why is { } why)
+        {
+            text.AppendLine(under + "Why: " + why);
+        }
+
+        foreach (string question in cycle.Questions ?? [])
+        {
+            text.AppendLine(under + "A person answers: " + question);
         }
 
         return text.ToString();

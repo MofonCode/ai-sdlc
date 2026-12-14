@@ -63,14 +63,15 @@ public static class WaveSteps
     /// <param name="step">Which step.</param>
     /// <param name="subject">The item's key for <see cref="WaveStep.Plan"/>; the cycle's id for <see cref="WaveStep.Stops"/>.</param>
     /// <param name="stops">For <see cref="WaveStep.Stops"/>, the file saying what stopped it and what its build handed back.</param>
+    /// <param name="note">For <see cref="WaveStep.Stops"/>, the file <c>sdlc wave note</c> writes why it is taken out to (D-249).</param>
     /// <returns>The prompt.</returns>
-    public static string PromptFor(string wave, WaveStep step, string subject, string? stops = null)
+    public static string PromptFor(string wave, WaveStep step, string subject, string? stops = null, string? note = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(wave);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
 
         return step == WaveStep.Stops
-            ? "/sdlc:wave " + wave.Trim() + " --unattended --step stops --cycle " + subject.Trim() + " --stops \"" + stops + "\""
+            ? "/sdlc:wave " + wave.Trim() + " --unattended --step stops --cycle " + subject.Trim() + " --stops \"" + stops + "\"" + (note is null ? string.Empty : " --note \"" + note + "\"")
             : "/sdlc:wave " + wave.Trim() + " --unattended --step plan --item " + subject.Trim();
     }
 

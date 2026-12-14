@@ -2,7 +2,7 @@
 name: wave
 description: Run the next wave from the backlog -- start every successor that is ready, take back every parked cycle whose predecessor merged, plan them all in one sandbox with the person, then sdlc wave run builds the wave's cycles a few at a time, each on its own branch, merging each that passes into one pull request. Under approval required it stops at the approvals, and a later run builds what was approved. With --unattended --step, in a process a wave starts, it plans one item, or judges one cycle that stopped and writes the blocker it needs. A playbook: intent suggests each successor's intent, to-plan checks and plans. Use after merges land, when someone asks what is next, or to keep a piece of work moving to completion.
 compatibility: Requires the sdlc binary on PATH, from the MofonCode.Sdlc.Cli dotnet tool, and a git repository. Every command here is that binary, so without it the first step fails.
-argument-hint: "[<wave id> --unattended --step plan --item <key> | <wave id> --unattended --step stops --cycle <id> --stops <file>]"
+argument-hint: "[<wave id> --unattended --step plan --item <key> | <wave id> --unattended --step stops --cycle <id> --stops <file> --note <file>]"
 allowed-tools: Bash(sdlc *), Bash(git *), Read, Write, Edit, Glob, Grep
 ---
 
@@ -20,7 +20,7 @@ so the same whether a person started it here or a series started it.
 |---|---|---|
 | `/sdlc:wave` | a person's session | plans the next wave with the person, then `sdlc wave run` builds it -- §1-§8 |
 | `/sdlc:wave <id> --unattended --step plan --item <key>` | a process the wave starts | plans one item -- *Unattended steps* |
-| `/sdlc:wave <id> --unattended --step stops --cycle <id> --stops <file>` | a process the wave starts | judges one cycle that stopped -- *Unattended steps* |
+| `/sdlc:wave <id> --unattended --step stops --cycle <id> --stops <file> --note <file>` | a process the wave starts | judges one cycle that stopped -- *Unattended steps* |
 
 Work that was sliced, or whose plans turned out to need each other, comes ready in waves: a successor once what
 it succeeds has merged, a parked cycle once what it waits on has. This takes **every item ready now**, plans it
@@ -179,7 +179,7 @@ wave closes and a later wave takes it back. **A cycle `to-plan` cannot settle** 
 Commit what is left, `git add .sdlc`, then `git commit -m "Wave <id>: plan <key>"`. Hand back one line: planned,
 parked on what, or stopped and why.
 
-## `--step stops --cycle <id> --stops <file>`: judge one cycle that stopped
+## `--step stops --cycle <id> --stops <file> --note <file>`: judge one cycle that stopped
 
 The file says how the cycle stopped and what its build handed back. Read it, then decide one thing: **does this cycle
 need work that no cycle covers yet, before it can pass?** (D-235)
@@ -194,12 +194,24 @@ need work that no cycle covers yet, before it can pass?** (D-235)
   For a test that comes and goes, add `--test <name> --results <the failing run's results file>`, both as the build
   handed them back: the binary checks the run shows it failing and a recorded run shows it passing. The wave closes,
   the blocker gets a wave of its own first, and the cycle comes back after it.
-- **No** -- the cycle's own change is wrong, its verification stays blocked, a merge conflicted -- do nothing: the
-  wave takes it out, with its reason and its pushed branch.
+- **No** -- the cycle's own change is wrong, its spec asks for what its plan cannot give, its verification stays
+  blocked, a merge conflicted, its build needs a person -- the wave takes it out, with its pushed branch. Say why, and
+  what a person must answer before a later run can carry it through (D-249):
+
+  ```
+  sdlc wave note <cycle id> --note <the --note file> --why "<why it could not pass, in a line>" --ask "<question>" --ask "<question>"
+  ```
+
+  `--why` is what the build met, said so a person reads it without the build's log -- *two spec cases describe
+  behaviour the page does not have*, not *verification did not pass*. Each `--ask` is one decision only a person can
+  make, put so they can answer it: *drop criterion 1's unrouted-path case, or add a not-found page to the plan?* Take
+  them from what the build handed back; at most five, the first the one that unblocks most. A merge conflict asks which
+  side stands, naming the file. Ask nothing the next build can settle itself.
 
 **When `sdlc wave defer` refuses** -- a cycle already parked once on a blocker a wave found, which a person looks at --
-do nothing more. Commit what it wrote, `git add .sdlc`, then `git commit -m "Wave <id>: <cycle id> needs <slug>"`.
-Hand back one line: parked on what, or left to be taken out and why.
+write the note instead, the blocker it needs as one of its questions. Commit what a blocker wrote, `git add .sdlc`, then
+`git commit -m "Wave <id>: <cycle id> needs <slug>"`; a note is a file the wave reads, never committed. Hand back one
+line: parked on what, or left to be taken out and why.
 
 ## Unattended, you may not
 

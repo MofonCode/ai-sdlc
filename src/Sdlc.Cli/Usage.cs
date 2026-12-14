@@ -181,6 +181,11 @@ internal static class Usage
                                      Refuses a cycle with no plan, one parked already, a slug taken,
                                      and a cycle that had a blocker found once already. Commits
                                      nothing.
+            wave note <cycle> --note <file> --why <line> [--ask <question>]...
+                                     Write why a wave takes a cycle out, in a line, and each
+                                     question a person must answer before a later run can carry it
+                                     through, to the file the wave named; the wave records both
+                                     with the take-out. At most 5 questions. Commits nothing.
             wave status [<id>]       The wave's kind, each item and where it stands, the blockers
                                      it found, what it took out and why, what it released and what
                                      needs a person.

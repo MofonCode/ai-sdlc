@@ -343,8 +343,12 @@ merge the suite failed on — two cycles can each pass alone and break each othe
 the build failed, the solution's `suite_command` wrote no results, or `solution.md` could not be read. The reason quotes
 the last lines the build or the command printed. Every successor that succeeds it and
 every parked cycle that waits on it stays waiting. The run's report — `sdlc report --run` — `sdlc wave status` and
-`sdlc series status` name each cycle taken out, why, and its branch. Nothing is abandoned: start a wave or a series from it once you have
-looked, or abandon it yourself. **A series gives it one more try** (D-247): its next wave takes the cycle back and
+`sdlc series status` name each cycle taken out, how it stopped, and its branch. **Under `approval: none` they also say
+why, and what you must answer to carry it through** (D-249): the step that judges a stopped cycle reads what its build
+handed back and notes both, and when nothing judged it the build's own last words stand in. The report names a cycle
+still out once, however many waves took it out, with its deviations from its branch; one taken out and merged later
+reads as passed, with a history line. **To carry it through, answer its questions** — with `/sdlc:steer` on its branch
+when a document must change — then start a wave or a series from it. Nothing is abandoned; you may abandon it yourself. **A series gives it one more try** (D-247): its next wave takes the cycle back and
 carries on its build branch with the series' latest merged in, so a cause mended since — a test the whole wave
 tripped on — no longer holds it. Taken out a second time with a verdict, it stays out. A build stopped before any
 verdict — Docker down, a merge that would not take — spends no try (D-248), and a wave that only took out such builds
