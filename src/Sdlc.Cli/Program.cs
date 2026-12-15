@@ -1338,7 +1338,7 @@ static async Task<int> FactoryRunCommand(Workspace workspace, CommandLine line)
 
     await Console.Error.WriteLineAsync("Starting the factory: " + start.Value.Line).ConfigureAwait(false);
 
-    System.Diagnostics.ProcessStartInfo run = new(start.Value.Tool) { WorkingDirectory = workspace.SolutionRoot, UseShellExecute = false };
+    System.Diagnostics.ProcessStartInfo run = new(start.Value.Executable) { WorkingDirectory = workspace.SolutionRoot, UseShellExecute = false };
 
     foreach (string argument in start.Value.Arguments)
     {

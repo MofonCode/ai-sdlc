@@ -30,6 +30,9 @@ branch**, so look at the list it prints before letting it run: a cycle planned l
 A taken-out cycle recorded before 0.67 has no questions, so it gets one try; a cycle stopped in planning waits for a
 commit on its plan branch. `series.json` may name an item `steered`, which an older binary does not read.
 
+**Fixed since.** `sdlc factory run` said `az` was not on the PATH on a Windows machine that had the Azure CLI, which
+installs as `az.cmd`. It now looks for the CLI as the shell does, as every other command that starts one already did.
+
 ## 0.67
 
 **A run's report says what happened to each cycle, and what it needs** (D-249). A real series of 11 waves merged five
