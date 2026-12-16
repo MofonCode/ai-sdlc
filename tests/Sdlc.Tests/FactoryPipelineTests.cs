@@ -494,6 +494,34 @@ public sealed class FactoryPipelineTests
     }
 
     [TestMethod]
+    public async Task Starting_the_factory_finds_the_azure_cli_windows_installs_as_a_cmd_file()
+    {
+        // 'sdlc factory run' said az was not on the path on a Windows machine that had it: a process started
+        // from a bare name finds only an .exe, and the Azure CLI is az.cmd.
+        using var workspace = CycleWorkspace.Create();
+        CycleWorkspace.WriteRaw(SolutionDocument.PathIn(workspace.Root), "---\norigin: adopted\nplatform: azure-devops\nintegration_branch: integration\n---\n");
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.AzureDevOps)), FactoryPipeline.Text(Platform.AzureDevOps, "integration"));
+        string bin = Path.Combine(workspace.Root, "bin");
+        CycleWorkspace.WriteRaw(Path.Combine(bin, "az.cmd"), "@echo off\n");
+        using var gate = Gate.For(workspace.Root);
+
+        string? path = Environment.GetEnvironmentVariable("PATH");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", bin);
+            StartFactory.Response azure = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query())).Value;
+
+            Assert.AreEqual(OperatingSystem.IsWindows() ? Path.Combine(bin, "az.cmd") : "az", azure.Executable, ignoreCase: true, "PATHEXT spells it .CMD, and Windows reads either.");
+            StringAssert.StartsWith(azure.Line, "az ", "The line a person reads still names the tool, not where it lives.");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", path);
+        }
+    }
+
+    [TestMethod]
     public async Task Starting_the_factory_passes_the_time_limit_asked_for_and_refuses_one_out_of_range()
     {
         // D-241: the run's spend ceiling is the person's to pick, 30 to 2880 minutes, and never unbounded.

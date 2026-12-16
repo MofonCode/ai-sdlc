@@ -49,6 +49,9 @@ public static class StartFactory
     {
         /// <summary>The command as a person would type it.</summary>
         public string Line => Tool + " " + string.Join(' ', Arguments.Select(argument => argument.Contains(' ', StringComparison.Ordinal) ? "\"" + argument + "\"" : argument));
+
+        /// <summary>What a process starts: <see cref="Tool"/> found on the path, which on Windows is <c>az.cmd</c>.</summary>
+        public string Executable => ToolPath.Resolve(Tool);
     }
 
     private sealed class Handler(SolutionRoot solution) : IRequestHandler<Query, Response>
