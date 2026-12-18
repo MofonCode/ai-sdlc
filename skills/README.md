@@ -739,7 +739,7 @@ waiting for its answers is never taken twice in a series, so its waves go on to 
 
 | | |
 |---|---|
-| Kind | single — it starts or continues a series and hands back what it did |
+| Kind | single — it starts, continues or finishes a series and hands back what it did |
 | Stage | the planning chain and the build, across several waves |
 | Started by | a person; the factory runs `sdlc series run` itself |
 | Reads | what `sdlc series start` and `sdlc series run` print, and `sdlc series status` |
@@ -748,14 +748,15 @@ waiting for its answers is never taken twice in a series, so its waves go on to 
 #### Syntax
 
 ```
-/sdlc:series [<id>] [--buffer <n>]
+/sdlc:series [<id>] [--buffer <n>] [--finish]
 ```
 
 #### Parameters
 
 | Parameter | Description |
 |---|---|
-| `<id>` | a series that stopped, to continue: run again in its worktree, the wave it stopped in picks up where it stopped (D-230). A person starting one names none |
+| `<id>` | a series that stopped or paused, to continue: run again in its worktree, opened from `origin` when this machine has none, the wave it stopped in picks up where it stopped (D-230, D-252). A person starting one names none |
+| `--finish` | with `<id>`, cut a paused series short: `sdlc series finish` closes its open wave where it stands and opens the pull request for what it has, leaving the rest for the next series (D-252) |
 | `--buffer <n>` | how many cycles a wave has in progress at once, planning or building, 2 when not given (D-236). Each is a process of its own, so more at once reach a usage limit sooner |
 
 #### Output
@@ -769,7 +770,9 @@ needs a person -- and the pull request's link, its body a short summary followed
 | Condition | Result | What to do |
 |---|---|---|
 | `--buffer` below one | `sdlc series start` refuses | name a number, or leave it out |
-| `sdlc series run` names no series, or the worktree is not on its branch | refuses, saying which worktree to pass | `--solution` with the path `sdlc series start` printed |
+| `sdlc series run` names no series | refuses, asking which | name it by its id |
+| no `series/<id>` here or on `origin` | `sdlc series run` refuses | the series was cleaned up or never started; start one |
+| a series paused at its time limit is still open | `sdlc series start` refuses, naming it (D-252) | continue it with `/sdlc:series <id>`, or finish it with `/sdlc:series <id> --finish` |
 | a cycle's loop cannot settle, or a question only a person can answer comes up | that item stops, with its reason, under *Needs a person*; the series goes on with what is ready | answer it after the series, then take it to plan |
 | a verification stays blocked, its merge conflicts, or the suite fails on the merged result | that cycle is taken out with its reason and its pushed branch; the rest carry on (D-235) | the report's *Taken out* section names each; start a wave or a series from it later |
 | a cycle needs work no cycle covers | its wave writes the blocker, parks the cycle on it, finishes what is running and closes; the next wave takes the blocker first (D-235) | nothing: the report's *Blockers found* says what was added and why |
@@ -785,7 +788,9 @@ link.
 
 #### Remarks
 
-**A series asks nobody**, which is why it plans only where nobody reads plans before code anyway (D-137). **What it
+**A series asks nobody**, which is why it plans only where nobody reads plans before code anyway (D-137). **Run with
+a time limit, it pauses rather than fails** (D-252): nothing new starts 45 minutes before it, what runs is stopped and
+pushed 10 minutes before it, and the series stays open until it is continued or finished. **What it
 inferred is never confirmed**: every intent line marked `(inferred)` is listed in the report as confirmed by nobody.
 
 **Its list is all it takes on** (D-231, D-236): worked out from the backlog and frozen when it starts, printed with its
@@ -830,7 +835,7 @@ solution records and starts it through `gh` or `az`, signed in as the person (D-
 #### Syntax
 
 ```
-/sdlc:factory [--buffer <n>] [--timeout <minutes>]
+/sdlc:factory [--buffer <n>] [--timeout <minutes>] [--series <id>]
 ```
 
 #### Parameters
@@ -838,12 +843,13 @@ solution records and starts it through `gh` or `az`, signed in as the person (D-
 | Parameter | Description |
 |---|---|
 | `--buffer <n>` | how many cycles each wave has in progress at once, 2 when not given (D-236) |
-| `--timeout <minutes>` | the run's time limit, its spend ceiling, 30 to 2880 minutes; the pipeline's own 360 when not given (D-241) |
+| `--timeout <minutes>` | the run's time limit, its spend ceiling, 30 to 2880 minutes; the pipeline's own 360 when not given (D-241). The series pauses before it, everything pushed (D-252) |
+| `--series <id>` | a paused series to continue rather than start one. A rerun of the run that started it continues it unasked (D-252) |
 
 #### Output
 
-The command it ran, and one line saying the factory started, on which branch, with what buffer and inside what time
-limit.
+The command it ran, and one line saying the factory started, on which branch, with what buffer, inside what time
+limit, and whether it continues a series.
 
 #### Refusals
 
@@ -853,6 +859,7 @@ limit.
 | no factory pipeline written | refuses, naming `sdlc factory` | write it, merge it, set it up, then ask again |
 | a time limit outside 30 to 2880 minutes | `sdlc factory run` refuses | name one inside the range, or leave it out for 360 |
 | a time limit asked of a pipeline written before it could be picked | refuses, naming `sdlc factory` | write the pipeline again and merge it, or start without `--timeout` |
+| a series that is not an id, or one asked of a pipeline written before a run could continue one | refuses | name it by its id; or write the pipeline again, or continue it with `/sdlc:series <id>` |
 | `gh` or `az` missing, or the run not started | says what the CLI said | sign in, or name the Azure DevOps pipeline with `--pipeline` |
 
 #### Example

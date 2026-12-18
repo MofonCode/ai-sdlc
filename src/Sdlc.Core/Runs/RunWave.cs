@@ -64,12 +64,22 @@ public static class RunWave
     /// </param>
     /// <param name="Buffer">Its cycle buffer, or null to keep what its record says.</param>
     /// <param name="Progress">Told one line at each step, for whoever is waiting.</param>
+    /// <param name="Until">
+    /// The run's time limit, or null for none: before it the wave stops starting work, then stops what is running, pushes
+    /// everything and pauses, open, to be run again (D-252).
+    /// </param>
+    /// <param name="Finish">
+    /// True to close the wave where it stands, starting nothing: what it never started or never built is released, a
+    /// build that reached no merge is taken out with nothing to ask, and its branch pushed (D-252).
+    /// </param>
     public sealed record Command(
         string Id,
         string PluginDirectory,
         IReadOnlyList<string>? Pool = null,
         int? Buffer = null,
-        IProgress<RunEvent>? Progress = null) : IRequest<Response>;
+        IProgress<RunEvent>? Progress = null,
+        DateTimeOffset? Until = null,
+        bool Finish = false) : IRequest<Response>;
 
     /// <summary>One thing a wave could take: what starts it, whether it is ready, and the keys of what it waits on.</summary>
     /// <param name="Kind">What starts it.</param>
@@ -237,6 +247,14 @@ public static class RunWave
             record = request.Buffer is { } buffer ? record with { Buffer = Math.Max(1, buffer) } : record;
             ApprovalRequirement approval = (await SolutionDocument.ReadFile(root, cancellationToken).ConfigureAwait(false)).ValueOrDefault?.Approval ?? ApprovalRequirement.Required;
 
+            // Finished before it took anything: it closes empty, and whoever runs it reads that as nothing left.
+            if (read.Value is null && request.Finish)
+            {
+                record = record with { Closed = clock.GetUtcNow() };
+                await Save(record, "closed, finished before it took anything", cancellationToken).ConfigureAwait(false);
+                return Result.Ok(new Response(await Pushed(record, branch, request, cancellationToken).ConfigureAwait(false), []));
+            }
+
             if (read.Value is null)
             {
                 Result<WaveRecord> taken = await Take(record, request, branch, approval, cancellationToken).ConfigureAwait(false);
@@ -253,12 +271,73 @@ public static class RunWave
                     $"Wave {record.Id}: a {Kind(record.Kind)} wave of {record.Items.Count} item{(record.Items.Count == 1 ? string.Empty : "s")}."));
             }
 
-            if (record.Closed is null)
+            if (record.Closed is null && request.Finish)
             {
+                record = await Finish(record, request, branch, cancellationToken).ConfigureAwait(false);
+            }
+            else if (record.Closed is null)
+            {
+                // Paused before, it runs again from where it stood: the pause is cleared, and what it pushed is taken up.
+                if (record.Paused is not null)
+                {
+                    record = record with { Paused = null };
+                    await Save(record, "taken up after its pause", cancellationToken).ConfigureAwait(false);
+                }
+
                 record = await Run(record, request, branch, approval, cancellationToken).ConfigureAwait(false);
             }
 
             return Result.Ok(new Response(record, await States(record, cancellationToken).ConfigureAwait(false)));
+        }
+
+        /// <summary>
+        /// Closes the wave where it stands, starting nothing (D-252): an item never started, or planned and never built, is
+        /// released; a cycle with a build that reached no merge is taken out with nothing to ask, its branch pushed, so the
+        /// next series takes it up where it stopped (D-250).
+        /// </summary>
+        private async Task<WaveRecord> Finish(WaveRecord record, Command request, string branch, CancellationToken cancellationToken)
+        {
+            string root = solution.Path;
+            record = await Resolved(record with { Paused = null }, cancellationToken).ConfigureAwait(false);
+            List<string> released = [];
+            List<TakenOut> takenOut = [];
+
+            foreach (SeriesItem item in record.Items)
+            {
+                string key = WaveRecord.KeyOf(item);
+                string state = StateOf(record, item, root);
+
+                if (state is MergedState or SeriesStatus.TakenOutState or StoppedState or ReleasedState or SeriesStatus.ParkedState)
+                {
+                    continue;
+                }
+
+                string? build = item.Cycle is { } named && CycleId.TryParse(named, out CycleId? id) ? id.Value.BranchName(CycleBranchKind.BuildUnattended) : null;
+                bool built = build is not null && (repository.RefExists(root, build) || repository.RefExists(root, "origin/" + build));
+
+                if (!built)
+                {
+                    released.Add(key);
+                    continue;
+                }
+
+                bool pushed = repository.RefExists(root, build!)
+                    ? await RunGit.Push(root, build!, cancellationToken).ConfigureAwait(false)
+                    : repository.RefExists(root, "origin/" + build);
+                takenOut.Add(new TakenOut(item.Cycle!, string.Create(CultureInfo.InvariantCulture, $"The series was finished before cycle {item.Cycle}'s build was merged."), build!, pushed));
+            }
+
+            record = record with
+            {
+                TakenOut = [.. record.TakenOut, .. takenOut],
+                Released = [.. record.Released, .. released],
+                Closed = clock.GetUtcNow(),
+            };
+            await Save(record, "closed where it stood: the series was finished", cancellationToken).ConfigureAwait(false);
+            request.Progress.Info(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Wave {record.Id} closed where it stood: {released.Count} released, {takenOut.Count} left on {(takenOut.Count == 1 ? "its build branch" : "their build branches")} for the next series."));
+            return await Pushed(record, branch, request, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>What the wave takes, when it has taken nothing yet.</summary>
@@ -355,13 +434,30 @@ public static class RunWave
             int work = 0;
             WaveWatch watch = new(root, request.Progress, clock);
 
+            // The run's time limit (D-252): nothing starts after the first moment, what runs is stopped at the second, and
+            // the wave pauses, open, everything pushed. Steps take a token of their own, so stopping them stops nothing else.
+            DateTimeOffset? stopStarting = request.Until is { } until ? RunDeadline.StopStarting(until) : null;
+            DateTimeOffset? stopAll = request.Until is { } limit ? RunDeadline.StopAll(limit) : null;
+            bool winding = false;
+            bool paused = false;
+            Dictionary<string, (string Branch, string Place)> workPlaces = new(StringComparer.Ordinal);
+            using var steps = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
             await using (watch.ConfigureAwait(false))
             {
                 while (true)
                 {
                     record = await Resolved(record, cancellationToken).ConfigureAwait(false);
 
-                    if (!closing && !pause.Holds(clock.GetUtcNow()))
+                    if (!winding && stopStarting is { } windDown && clock.GetUtcNow() >= windDown)
+                    {
+                        winding = true;
+                        request.Progress.Warning(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"The run's time limit is near: nothing new starts. What is running finishes if it can by {stopAll:yyyy-MM-dd HH:mm} UTC, then is stopped and pushed, and the wave pauses to be run again."));
+                    }
+
+                    if (!closing && !winding && !pause.Holds(clock.GetUtcNow()))
                     {
                         bool recordsBusy = running.Values.Any(key => key.StartsWith("records:", StringComparison.Ordinal));
 
@@ -394,7 +490,8 @@ public static class RunWave
                                 int number = ++work;
                                 request.Progress.Info("Planning " + key + ".");
                                 watch.Add("records:" + key, "planning " + key, WorkBranch(record.Id, number), repository.CommitOf(root, "HEAD"));
-                                running[PlanStep(record, item, request, branch, number, cancellationToken)] = "records:" + key;
+                                workPlaces["records:" + key] = (WorkBranch(record.Id, number), WorkPlace(root, record.Id, number));
+                                running[PlanStep(record, item, request, branch, number, steps.Token)] = "records:" + key;
                             }
                             else if (state == SeriesStatus.Planned && item.Cycle is { } cycle && CycleId.TryParse(cycle, out CycleId? id))
                             {
@@ -420,7 +517,7 @@ public static class RunWave
                                 request.Progress.Info("Building cycle " + cycle + ".");
                                 string build = id.Value.BranchName(CycleBranchKind.BuildUnattended);
                                 watch.Add(cycle, "building cycle " + cycle, build, repository.CommitOf(root, build) ?? repository.CommitOf(root, "HEAD"));
-                                running[BuildStep(id.Value, branch, request.PluginDirectory, request.Progress, cancellationToken)] = cycle;
+                                running[BuildStep(id.Value, branch, request.PluginDirectory, request.Progress, steps.Token)] = cycle;
                             }
                         }
                     }
@@ -429,10 +526,17 @@ public static class RunWave
 
                     if (running.Count == 0)
                     {
-                        // Nothing running, and the host is not back yet: wait it out, then take up what is left.
-                        if (!closing && pause.Until is { } until && until > now)
+                        // Out of time with work left: the wave pauses rather than release it.
+                        if (winding && !closing)
                         {
-                            await Task.Delay(until - now, clock, cancellationToken).ConfigureAwait(false);
+                            paused = record.Items.Any(item => StateOf(record, item, root) is NotStartedState or SeriesStatus.BeingPlanned or SeriesStatus.Planned);
+                            break;
+                        }
+
+                        // Nothing running, and the host is not back yet: wait it out, then take up what is left.
+                        if (!closing && pause.Until is { } back && back > now)
+                        {
+                            await Task.Delay(back - now, clock, cancellationToken).ConfigureAwait(false);
                             Resume(pause, watch, request);
                             continue;
                         }
@@ -442,8 +546,17 @@ public static class RunWave
 
                     Task<Task<Step>> finished = Task.WhenAny(running.Keys);
 
+                    // Out of time: what is running gets until the last margin, then is stopped and pushed (D-252).
+                    if (winding && stopAll is { } hard
+                        && await Task.WhenAny(finished, Task.Delay(hard > now ? hard - now : TimeSpan.Zero, clock, cancellationToken)).ConfigureAwait(false) != finished)
+                    {
+                        await StopAll(running, workPlaces, steps, request, cancellationToken).ConfigureAwait(false);
+                        paused = true;
+                        break;
+                    }
+
                     // While the host is out, the wait ending is reason enough to look again: what was held back can start.
-                    if (!closing && pause.Until is { } resume && resume > now
+                    if (!closing && !winding && pause.Until is { } resume && resume > now
                         && await Task.WhenAny(finished, Task.Delay(resume - now, clock, cancellationToken)).ConfigureAwait(false) != finished)
                     {
                         Resume(pause, watch, request);
@@ -474,6 +587,10 @@ public static class RunWave
                     }
 
                     (record, bool parked, HostTrouble? judging) = await Settle(record, step, request, branch, approval, ++work, cancellationToken).ConfigureAwait(false);
+
+                    // Pushed as each step lands, so a run killed outright loses at most the step in hand, never the wave's
+                    // record (D-252). A push that fails here is told when the wave closes or pauses.
+                    await RunGit.TryPush(root, branch, cancellationToken).ConfigureAwait(false);
 
                     if (judging is not null)
                     {
@@ -513,6 +630,15 @@ public static class RunWave
             if (stopping is not null)
             {
                 record = await Alert(record, RunEventLevel.Error, "The wave stopped partway: " + stopping + " Running it again -- or the series -- picks it up where it stopped.", request, cancellationToken).ConfigureAwait(false);
+                return await Pushed(record, branch, request, cancellationToken).ConfigureAwait(false);
+            }
+
+            // Paused at the run's time limit: open, not closed, everything pushed, and running it again takes up where it
+            // paused (D-252).
+            if (paused)
+            {
+                record = record with { Paused = clock.GetUtcNow() };
+                record = await Alert(record, RunEventLevel.Warning, "The wave paused at its run's time limit, everything it did pushed. Running it again -- or the series -- takes it up where it paused.", request, cancellationToken).ConfigureAwait(false);
                 return await Pushed(record, branch, request, cancellationToken).ConfigureAwait(false);
             }
 
@@ -573,6 +699,48 @@ public static class RunWave
                 CultureInfo.InvariantCulture,
                 $"{(limit ? "Claude's usage limit was reached" : "Claude failed or could not be reached")} while running {key}: {trouble.Message} Waiting until {at:yyyy-MM-dd HH:mm} UTC, then carrying on; {key} runs again and nothing it did is lost.");
             return (await Alert(record, limit ? RunEventLevel.Error : RunEventLevel.Warning, message, request, cancellationToken).ConfigureAwait(false), null);
+        }
+
+        /// <summary>
+        /// Stops every step still running at the run's last margin (D-252): each build's branch is pushed as its last
+        /// commit left it, and each planning step's worktree and branch are cleared, so running the wave again starts the
+        /// planning afresh and takes each build up where it stopped. Only the step in hand is lost (D-233).
+        /// </summary>
+        private async Task StopAll(
+            Dictionary<Task<Step>, string> running,
+            Dictionary<string, (string Branch, string Place)> workPlaces,
+            CancellationTokenSource steps,
+            Command request,
+            CancellationToken cancellationToken)
+        {
+            string root = solution.Path;
+            request.Progress.Warning("The run's time limit: stopping " + string.Join(", ", running.Values.Select(key => key.StartsWith("records:", StringComparison.Ordinal) ? "planning " + key["records:".Length..] : "cycle " + key + "'s build")) + ", and pushing what each committed.");
+            await steps.CancelAsync().ConfigureAwait(false);
+
+            try
+            {
+                await Task.WhenAll(running.Keys).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Each step stopped as asked; what it committed is on its branch.
+            }
+
+            foreach (string key in running.Values)
+            {
+                if (key.StartsWith("records:", StringComparison.Ordinal))
+                {
+                    if (workPlaces.TryGetValue(key, out (string Branch, string Place) work))
+                    {
+                        await LongProcess.Git(root, cancellationToken, "worktree", "remove", "--force", work.Place).ConfigureAwait(false);
+                        await LongProcess.Git(root, cancellationToken, "branch", "-D", work.Branch).ConfigureAwait(false);
+                    }
+                }
+                else if (CycleId.TryParse(key, out CycleId? id) && id.Value.BranchName(CycleBranchKind.BuildUnattended) is { } build && repository.RefExists(root, build))
+                {
+                    await RunGit.TryPush(root, build, cancellationToken).ConfigureAwait(false);
+                }
+            }
         }
 
         private static void Resume(HostPause pause, WaveWatch watch, Command request)
@@ -847,6 +1015,10 @@ public static class RunWave
         /// <summary>The branch a wave's step commits to, in a worktree of its own.</summary>
         private static string WorkBranch(string wave, int work) => string.Create(CultureInfo.InvariantCulture, $"wave-work/{wave}-{work}");
 
+        /// <summary>Where a wave's step works, beside the wave's own worktree.</summary>
+        private static string WorkPlace(string root, string wave, int work) =>
+            Path.GetFullPath(Path.Combine(root, RunBranch.WorktreePath(root, RunKind.Wave, wave) + "-work-" + work.ToString(CultureInfo.InvariantCulture)));
+
         // A steered cycle is read again before it is built: its documents changed since anything checked them (D-250).
         private static bool NeedsPlanning(SeriesItem item, string state, ApprovalRequirement approval) =>
             approval == ApprovalRequirement.None
@@ -929,7 +1101,7 @@ public static class RunWave
         {
             string root = solution.Path;
             string workBranch = WorkBranch(wave, work);
-            string place = Path.GetFullPath(Path.Combine(root, RunBranch.WorktreePath(root, RunKind.Wave, wave) + "-work-" + work.ToString(CultureInfo.InvariantCulture)));
+            string place = WorkPlace(root, wave, work);
 
             (int opened, string openedSaid) = await LongProcess.Git(root, cancellationToken, "worktree", "add", "--no-track", "-b", workBranch, place, branch).ConfigureAwait(false);
 
@@ -1129,6 +1301,13 @@ public static class RunWave
             }
             else
             {
+                // Pushed from another machine -- a run paused or killed there -- it is taken up where it stopped, never
+                // started again from the wave's branch (D-252).
+                if (!repository.RefExists(root, build) && repository.RefExists(root, "origin/" + build))
+                {
+                    await LongProcess.Git(root, cancellationToken, "branch", build, "origin/" + build).ConfigureAwait(false);
+                }
+
                 (int opened, string said) = repository.RefExists(root, build)
                     ? await LongProcess.Git(root, cancellationToken, "worktree", "add", place, build).ConfigureAwait(false)
                     : await LongProcess.Git(root, cancellationToken, "worktree", "add", "--no-track", "-b", build, place, branch).ConfigureAwait(false);

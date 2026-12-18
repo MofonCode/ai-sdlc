@@ -9,6 +9,29 @@ Why each change was made is `CONCEPT.md`'s, cited here by decision id rather tha
 number moves is in [`AGENTS.md`](AGENTS.md), under Releasing: a **minor** is where a change that can make a
 cycle block, or changes what a person or a stage writes, is announced.
 
+## 0.69
+
+**A factory run pauses before its time limit, a rerun continues the same series, and a series can be finished early**
+(D-252). A real factory run reached its six-hour limit partway through its second wave and was killed: the wave was
+never pushed, no pull request was opened, and the night's work sat on build branches nothing pointed to. Now:
+
+- **`sdlc series run --until <time>`** stops starting work 45 minutes before the time, stops what is still running 10
+  minutes before it -- each build's branch pushed as it stood -- and **pauses**: the open wave and the series recorded
+  paused and pushed, and the command exits zero. A wave also pushes its branch as each step lands.
+- **A paused series is open.** `sdlc series run <id>` continues it from any machine, opening its worktree and branches
+  from `origin`. `sdlc series start` refuses while one is open, naming it.
+- **`sdlc series finish <id>`** cuts it short: its open wave closed where it stands and merged, its pull request opened
+  for what it has. What it never finished is left for the next series, which takes it.
+- **The factory's pipeline remembers the series its run carries** -- a tag on the run on Azure DevOps, an artifact on
+  GitHub -- so **rerunning the run continues the same series**. It records when each attempt starts and passes
+  `--until`. A `series` field, and `sdlc factory run --series <id>`, continue a paused series from a new run.
+- The `series` skill takes `--finish`; the `factory` skill takes `--series`.
+
+**What moving to it asks.** The factory's pipeline is written again by `sdlc factory`, or by the upgrade, to remember
+its series and pass the time limit; until it is, a run behaves as before and is killed at its limit. **A paused series
+now blocks a new one**: continue it or finish it. On Azure DevOps each attempt publishes its log as `sdlc-logs-<n>`.
+`series.json` and `wave.json` may carry `paused`, which an older binary does not read.
+
 ## 0.68
 
 **A series takes what earlier runs left out, and never spends its waves on a cycle waiting for answers** (D-250). The
