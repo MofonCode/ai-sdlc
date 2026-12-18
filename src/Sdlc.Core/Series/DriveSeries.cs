@@ -48,13 +48,22 @@ public static class DriveSeries
     /// <param name="Id">The series.</param>
     /// <param name="PluginDirectory">This release's skills, which every process its waves start loads.</param>
     /// <param name="Progress">Told one line at each step, for the person waiting.</param>
-    public sealed record Command(string Id, string PluginDirectory, IProgress<RunEvent>? Progress = null) : IRequest<Response>;
+    /// <param name="Until">
+    /// The run's time limit, or null for none: before it no new wave starts, the open wave pauses with everything pushed,
+    /// and the series pauses, open, to be continued (D-252).
+    /// </param>
+    /// <param name="Finish">
+    /// True to cut it short: no new wave, the open wave closed where it stands, merged, and the pull request opened for what
+    /// the series has; everything else is left for the next series (D-252).
+    /// </param>
+    public sealed record Command(string Id, string PluginDirectory, IProgress<RunEvent>? Progress = null, DateTimeOffset? Until = null, bool Finish = false) : IRequest<Response>;
 
     /// <summary>How the run ended.</summary>
     /// <param name="Record">The series' record, as last written.</param>
-    /// <param name="Stopped">Why it stopped before its pull request, or null when it opened it.</param>
+    /// <param name="Stopped">Why it stopped before its pull request, or null when it opened it or paused.</param>
     /// <param name="Said">What the pull request's process handed back, when it ran.</param>
-    public sealed record Response(SeriesRecord Record, string? Stopped, string? Said);
+    /// <param name="Paused">True when it paused at its run's time limit, open, everything pushed (D-252).</param>
+    public sealed record Response(SeriesRecord Record, string? Stopped, string? Said, bool Paused = false);
 
     private sealed class Handler(SolutionRoot solution, Mediator mediator, IRepository repository, IWaveRunner waves, TimeProvider clock)
         : IRequestHandler<Command, Response>
@@ -77,10 +86,29 @@ public static class DriveSeries
 
             SeriesRecord record = read.Value;
 
+            // Continued or finished after a pause: the pause is over either way (D-252).
+            if (record.Paused is not null)
+            {
+                record = record with { Paused = null };
+                await Write(record, Said($"Series {request.Id}: taken up after its pause"), cancellationToken).ConfigureAwait(false);
+            }
+
             for (int started = 0; started < MostWaves; started++)
             {
                 if (record.Waves.Count == 0 || record.Waves[^1] is not { Done: null, Wave: not null })
                 {
+                    // Cut short: no new wave, only the pull request for what it has.
+                    if (request.Finish)
+                    {
+                        break;
+                    }
+
+                    // Out of time: no new wave starts; the series pauses, open, to be continued (D-252).
+                    if (request.Until is { } until && clock.GetUtcNow() >= RunDeadline.StopStarting(until))
+                    {
+                        return await Pause(record, branch, request, cancellationToken).ConfigureAwait(false);
+                    }
+
                     Result<SeriesRecord> fresh = await Start(record, branch, cancellationToken).ConfigureAwait(false);
 
                     if (fresh.IsFailed)
@@ -88,7 +116,8 @@ public static class DriveSeries
                         return Stop(record, string.Join("; ", fresh.Errors.Select(error => error.Message)), request);
                     }
 
-                    record = fresh.Value;
+                    // Pushed at once, so the remote's record names the open wave and a run continued elsewhere finds it.
+                    record = await Pushed(fresh.Value, branch, request, cancellationToken).ConfigureAwait(false);
                 }
 
                 SeriesWave wave = record.Waves[^1];
@@ -120,12 +149,17 @@ public static class DriveSeries
                     request.Progress.Info(Said($"Not taken again, each waiting for a person's answers: {string.Join(", ", asked.Order(StringComparer.Ordinal))}."));
                 }
                 Result<RunWave.Response> ran = await waves
-                    .Run(place.Value, new RunWave.Command(id, request.PluginDirectory, pool, record.Buffer, request.Progress), cancellationToken)
+                    .Run(place.Value, new RunWave.Command(id, request.PluginDirectory, pool, record.Buffer, request.Progress, request.Until, request.Finish), cancellationToken)
                     .ConfigureAwait(false);
 
                 if (ran.IsFailed)
                 {
                     return Stop(record, Said($"Wave {wave.Number} could not run: {string.Join("; ", ran.Errors.Select(error => error.Message))}"), request);
+                }
+
+                if (ran.Value.Record is { Closed: null, Paused: not null })
+                {
+                    return await Pause(record, branch, request, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (ran.Value.Record.Closed is null)
@@ -158,6 +192,11 @@ public static class DriveSeries
                 await Write(record, Said($"Series {request.Id}: wave {wave.Number} merged"), cancellationToken).ConfigureAwait(false);
                 record = await Pushed(record, branch, request, cancellationToken).ConfigureAwait(false);
                 await LongProcess.Git(root, cancellationToken, "worktree", "remove", "--force", place.Value).ConfigureAwait(false);
+
+                if (request.Finish)
+                {
+                    break;
+                }
 
                 if (!Progressed(ran.Value, root))
                 {
@@ -247,6 +286,19 @@ public static class DriveSeries
                 && Frontmatter.Key(split.Value.Yaml, "outcome") is { Length: > 0 };
         }
 
+        /// <summary>
+        /// Pauses the series at its run's time limit (D-252): recorded, pushed, and told as a warning with the two ways on,
+        /// never as an error, because nothing went wrong and nothing is lost.
+        /// </summary>
+        private async Task<Response> Pause(SeriesRecord record, string branch, Command request, CancellationToken cancellationToken)
+        {
+            record = record with { Paused = clock.GetUtcNow() };
+            await Write(record, Said($"Series {record.Id}: paused at its run's time limit"), cancellationToken).ConfigureAwait(false);
+            record = await Pushed(record, branch, request, cancellationToken).ConfigureAwait(false);
+            request.Progress.Warning(Said($"Series {record.Id} paused at its run's time limit, everything it did pushed. Continue it with 'sdlc series run {record.Id}' -- a rerun of the same pipeline run does -- or cut it short with 'sdlc series finish {record.Id}', which opens the pull request for what it has."));
+            return new Response(record, null, null, Paused: true);
+        }
+
         /// <summary>Stops the series before its pull request, telling whoever is listening, as an error.</summary>
         private static Result<Response> Stop(SeriesRecord record, string why, Command request)
         {
@@ -304,6 +356,13 @@ public static class DriveSeries
             }
 
             string place = Path.GetFullPath(Path.Combine(root, RunBranch.WorktreePath(root, RunKind.Wave, id)));
+
+            // Paused or killed on another machine, the open wave is on the remote alone: it is taken up from there (D-252).
+            if (!repository.RefExists(root, wave) && repository.RefExists(root, "origin/" + wave))
+            {
+                await LongProcess.Git(root, cancellationToken, "branch", wave, "origin/" + wave).ConfigureAwait(false);
+            }
+
             (int opened, string said) = await LongProcess.Git(root, cancellationToken, "worktree", "add", place, wave).ConfigureAwait(false);
 
             return opened == 0

@@ -563,6 +563,87 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_wave_past_its_time_limit_starts_nothing_and_pauses_open_and_running_it_again_takes_it_up()
+    {
+        // D-252: a run out of time pauses rather than release what it never started, so the series stays open and a rerun
+        // continues it.
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Wave(First, Second);
+        var processes = new Processes();
+
+        RunWave.Response paused = await RunTheWave(scratch, processes, until: TimeProvider.System.GetUtcNow());
+
+        Assert.IsNull(paused.Record.Closed, "Paused, not closed.");
+        Assert.IsNotNull(paused.Record.Paused);
+        Assert.AreEqual(0, processes.Builds, "Nothing starts once the time is up.");
+        Assert.IsEmpty(paused.Record.Released, "Nothing is released: the wave takes it up when it runs again.");
+        Assert.IsNotNull((await WaveRecord.Read(scratch.Root, Run, CancellationToken.None)).Value!.Paused, "The pause is in its record.");
+
+        RunWave.Response again = await RunTheWave(scratch, processes);
+
+        Assert.IsNotNull(again.Record.Closed);
+        Assert.IsNull(again.Record.Paused, "Taken up, the pause is over.");
+        Assert.AreEqual(2, again.Merged);
+    }
+
+    [TestMethod]
+    public async Task Finishing_a_wave_closes_it_where_it_stands_releasing_what_was_never_built_and_leaving_a_build_on_its_branch()
+    {
+        // D-252: cut short, nothing new starts; a cycle never built goes back to the list, and one whose build reached no
+        // merge is taken out with nothing to ask, so the next series takes it up where it stopped (D-250).
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Wave(First, Second);
+        scratch.Git("branch cycle/" + Second + "/build-unattended");
+        var processes = new Processes();
+
+        RunWave.Response finished = await RunTheWave(scratch, processes, finish: true);
+
+        Assert.IsNotNull(finished.Record.Closed);
+        Assert.AreEqual(0, processes.Builds, "Finishing starts nothing.");
+        CollectionAssert.AreEqual(new[] { First }, finished.Record.Released.ToArray());
+        TakenOut left = finished.Record.TakenOut.Single();
+        Assert.AreEqual(Second, left.Cycle);
+        StringAssert.Contains(left.Reason, "finished before");
+        Assert.IsNull(left.Questions, "Nothing to ask: the next series takes it.");
+    }
+
+    [TestMethod]
+    public async Task A_series_out_of_time_pauses_open_blocks_a_second_series_and_finishing_it_opens_its_pull_request()
+    {
+        // D-252: paused, it is open until it is continued or finished; a second series would build the same work.
+        using var scratch = Scratch.Create("series/" + Run);
+        scratch.Commit(SeriesRecord.RelativeDirectory(Run) + "/" + SeriesRecord.FileName, SeriesRecord.Start(Run, DateTimeOffset.UnixEpoch, ApprovalRequirement.None).Write());
+        var waves = new StandInWaves();
+        var processes = new Processes();
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<IWaveRunner>(waves);
+            services.AddSingleton<IAgentProcess>(processes);
+            services.AddSingleton<ISuiteRunner>(new Suite());
+        });
+
+        DriveSeries.Response paused = (await gate.Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(Run, "/plugin", Until: TimeProvider.System.GetUtcNow()))).Value;
+
+        Assert.IsTrue(paused.Paused);
+        Assert.IsNull(paused.Stopped, "A pause is not a stop.");
+        Assert.AreEqual(0, waves.Started, "No wave starts once the time is up.");
+        Assert.IsEmpty(processes.Prompts, "No pull request: the series is still open.");
+        Assert.IsNotNull((await SeriesRecord.Read(scratch.Root, Run, CancellationToken.None)).Value.Paused);
+
+        Result<StartSeries.Response> second = await gate.Send<StartSeries.Command, StartSeries.Response>(new StartSeries.Command());
+        Assert.IsTrue(second.IsFailed, "One open series at a time.");
+        StringAssert.Contains(second.Errors[0].Message, "'sdlc series finish " + Run + "'");
+
+        DriveSeries.Response finished = (await gate.Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(Run, "/plugin", Finish: true))).Value;
+
+        Assert.IsFalse(finished.Paused);
+        Assert.IsNull(finished.Record.Paused, "Finished, it is no longer open.");
+        Assert.AreEqual(0, waves.Started, "Finishing starts no wave.");
+        Assert.AreEqual(RunPullRequest.Prompt, processes.Prompts.Single(), "It opens the pull request for what it has.");
+    }
+
+    [TestMethod]
     public async Task A_build_a_usage_limit_stopped_is_built_again_once_the_limit_resets_and_the_wait_is_recorded()
     {
         using var scratch = Scratch.Create("wave/" + Run);
@@ -707,7 +788,7 @@ public sealed class RunMergeTests
         return merged.Value;
     }
 
-    private static async Task<RunWave.Response> RunTheWave(Scratch scratch, Processes processes, int? buffer = null, IReadOnlyList<string>? pool = null)
+    private static async Task<RunWave.Response> RunTheWave(Scratch scratch, Processes processes, int? buffer = null, IReadOnlyList<string>? pool = null, DateTimeOffset? until = null, bool finish = false)
     {
         using var gate = Gate.For(scratch.Root, services =>
         {
@@ -715,7 +796,7 @@ public sealed class RunMergeTests
             services.AddSingleton<IAgentProcess>(processes);
         });
 
-        Result<RunWave.Response> ran = await gate.Send<RunWave.Command, RunWave.Response>(new RunWave.Command(Run, "/plugin", pool, buffer));
+        Result<RunWave.Response> ran = await gate.Send<RunWave.Command, RunWave.Response>(new RunWave.Command(Run, "/plugin", pool, buffer, Until: until, Finish: finish));
 
         Assert.IsTrue(ran.IsSuccess, string.Join("; ", ran.Errors.Select(e => e.Message)));
         return ran.Value;

@@ -5,7 +5,7 @@
 [![ci](https://img.shields.io/github/actions/workflow/status/MofonCode/ai-sdlc/ci.yml?branch=main&label=ci)](https://github.com/MofonCode/ai-sdlc/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/MofonCode/ai-sdlc)](LICENSE)
 
-**Version 0.68** · .NET 10 · [changelog](CHANGELOG.md)
+**Version 0.69** · .NET 10 · [changelog](CHANGELOG.md)
 
 **ai-sdlc holds an AI coding agent, and the people directing it, to what was written down.**
 
@@ -322,7 +322,7 @@ sdlc constraints
 ```
 
 It should print the nineteen global constraints in force and say it read them from
-`global  embedded in sdlc 0.68.x`. **Use this rather than `sdlc help` as the smoke test** — `help` and
+`global  embedded in sdlc 0.69.x`. **Use this rather than `sdlc help` as the smoke test** — `help` and
 `version` are the only commands that need nothing from the installation, so they are the two that cannot
 tell you whether it worked. Then `claude plugin details sdlc@ai-sdlc` should say `Skills (30)` and
 `Hooks (3)`: **a hook count below three is a failed install**, not a detail, because the deterministic layer
@@ -485,6 +485,7 @@ fixtures, and nothing live. What each release changed is in the [changelog](CHAN
 | **A run reporting as it goes: each event and a heartbeat, warnings and errors raised, a usage limit waited out** | the suite: a build a usage limit stopped built again once it reset with the wait recorded, a host no wait mends stopping a wave partway, a series handing no later wave an item it could not plan, that item's cycle moved off the run's branch to a plan branch of its own, and the host's messages told apart from a hand-back | a real series waiting out a usage limit and carrying on; a person following a run's log and its warnings overnight; the annotations on a real pipeline's summary |
 | **A merge into a run checked by the solution's own suite command** | the suite: a real command started from the merged working copy writing its results where it was told, a merge undone when it wrote none or reported a failing test, and an unreadable `suite_command` checking nothing rather than falling back | a real series on one operating system whose merges are checked in a container of another |
 | **One report per run, and a run checked as a whole** | the suite: `sdlc report --run` rendered for a wave and a series -- each cycle where it ended, one still out named once with why and what to answer -- and the run's pull-request check refusing a named test a later cycle broke; the 0.67 report rendered against a real 11-wave series' records | a reviewer accepting or rejecting a wave or a series from its report; a rejected series abandoned in one step and harvested |
+| **A series paused at its time limit, continued by a rerun, or finished early** | the suite: a wave past its limit starting nothing and pausing open, taken up when run again; a wave finished where it stood; a paused series refusing a second and opening its pull request when finished; both pipelines remembering the series their run carries | a real factory job pausing before its timeout and a rerun of it continuing the same series; a build stopped at the last margin taken up where it stopped; `sdlc series finish` on a real paused series |
 | **Harvesting, areas and closing** | the suite, and one solution's history for reading a cycle's record (as mining) | a harvest one aspect at a time, a closed cycle or a harvest ledger in any solution; the notes for the framework and their export, and any export read across solutions; a suggestions sitting answered with *covered* and handed back by theme through `sdlc harvest summary` |
 | **Amending a plan after admission** | the suite | an amended plan through a real pull request |
 | **The rebuilt patch** | a real git repository in the suite | a pull-request check rebuilding one |

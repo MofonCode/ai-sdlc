@@ -1,8 +1,8 @@
 ---
 name: series
-description: Run a series -- wave after wave into one series branch, ending in one pull request, until nothing on its list can be worked unattended. It starts the series with sdlc series start, which freezes its list and prints it, or continues one that stopped, and runs sdlc series run, which starts each wave, merges what each carried and tests the result. Each wave carries its own cycles: blockers first, then the rest. Under approval required it plans nothing and builds approved cycles. A single skill: it starts or continues a series and hands back what it did. Use when a person wants a sliced piece of work carried through to the end without stopping at each wave, and as the factory's run.
+description: Run a series -- wave after wave into one series branch, ending in one pull request, until nothing on its list can be worked unattended. It starts the series with sdlc series start, which freezes its list and prints it, or continues one that stopped or paused, and runs sdlc series run, which starts each wave, merges what each carried and tests the result; or, asked to finish one, runs sdlc series finish, which opens its pull request for what it has. Each wave carries its own cycles: blockers first, then the rest. Under approval required it plans nothing and builds approved cycles. A single skill: it starts or continues a series and hands back what it did. Use when a person wants a sliced piece of work carried through to the end without stopping at each wave, and as the factory's run.
 compatibility: Requires the sdlc binary on PATH, from the MofonCode.Sdlc.Cli dotnet tool, and a git repository. Every command here is that binary, so without it the first step fails.
-argument-hint: "[<id>] [--buffer <n>]"
+argument-hint: "[<id>] [--buffer <n>] [--finish]"
 allowed-tools: Bash(sdlc *), Bash(git *), Read, Glob, Grep
 ---
 
@@ -44,7 +44,7 @@ in one line. **A refusal is final**: show it and stop.
 ## Run it
 
 ```
-sdlc series run --solution <the path it printed>
+sdlc series run <id>
 ```
 
 **One command, and it drives the series itself**, starting a process for each step that needs one -- each wave's
@@ -69,12 +69,26 @@ while it runs, if your host can watch a command's output or a file, and relay:
 The log is for reading. Never decide anything from it: `sdlc series status` reads the records, which keep every warning
 and error too, under *Needs attention*.
 
-## Continue one that stopped
+## Continue one that stopped or paused
 
 **Given a series' `<id>`**, the person is continuing a series that stopped -- a usage limit, a closed session, a
-process killed. Start nothing new: find its worktree, the one `git worktree list` shows on `series/<id>`, and run it
-again, `sdlc series run --solution <that worktree>`. The wave it stopped in picks up where it stopped (D-230, D-233).
-With no worktree on that branch, say so and stop: the series was cleaned up, or never started here.
+process killed -- or **paused** at a factory run's time limit, open, everything pushed (D-252). Start nothing new: run
+it again, `sdlc series run <id>`. It runs in the series' worktree, opened from `origin` when this machine has none, so
+a series the factory paused overnight is continued here; the wave it stopped in picks up where it stopped (D-230,
+D-233). With no `series/<id>` here or on `origin`, it says so: show it and stop.
+
+## Finish one early
+
+**Given `--finish` and a series' `<id>`**, the person is cutting the series short -- it paused, and they would rather
+take what it has than continue it:
+
+```
+sdlc series finish <id>
+```
+
+It starts no wave, closes the open one where it stands, merges it, and opens the series' pull request for what it has.
+What it never built is released, and a build that reached no merge stays on its pushed branch with nothing to ask, so
+**the next series takes all of it** (D-250, D-252). Say that in one line, then hand back as below.
 
 ## Hand back
 

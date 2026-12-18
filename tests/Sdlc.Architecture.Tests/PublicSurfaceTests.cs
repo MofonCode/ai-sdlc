@@ -531,6 +531,7 @@ public sealed class PublicSurfaceTests
         "Sdlc.Core.Runs.MergeRun",
         "Sdlc.Core.Runs.Opened",
         "Sdlc.Core.Runs.RunAlert",
+        "Sdlc.Core.Runs.RunDeadline",
         "Sdlc.Core.Runs.RunEvent",
         "Sdlc.Core.Runs.RunEventLevel",
         "Sdlc.Core.Runs.RunEvents",

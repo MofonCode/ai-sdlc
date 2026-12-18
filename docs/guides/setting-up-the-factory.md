@@ -251,7 +251,9 @@ From here, `running-the-factory.md` is the routine: admit plans, start a run, re
 | a push or a pull request is refused, *TF401027* | the build service lacks a permission | step 6c |
 | the sitrep lists nothing to merge | no approved plan was on `development` without a verify | `sdlc cycles --queued` says what is queued and what is held back, each with its reason — a forgotten `cycle/<id>/plan` branch on the remote holds its cycle back |
 | a second run is waiting | the Exclusive lock doing its job | nothing, unless the first is stuck; its time limit ends it |
-| the run ends partway with the job timed out | it reached the time limit it was started with, six hours unless somebody said | read its sitrep and start it again, which takes on what is still ready. Give a long list more with `timeout`, up to 2880 minutes, on a self-hosted agent |
+| the run ends green with *Series ... paused at its run's time limit* | it reached the time limit it was started with, six hours unless somebody said, and paused with everything pushed (D-252) | rerun the run to continue the same series, start a new one with `--series <id>`, or `sdlc series finish <id>` to take what it has. Give a long list more with `timeout`, up to 2880 minutes, on a self-hosted agent |
+| the run ends partway with the job timed out | a pipeline written before 0.69 tells the series nothing of its limit, so the job kills it | write the pipeline again with `sdlc factory`, as the upgrade does; until then, continue the series with `/sdlc:series <id>` |
+| a new run stops at once: *Series ... paused ... and is still open* | a series paused at an earlier run's limit is still open, and two would build the same work | continue it -- rerun that run, or `--series <id>` -- or `sdlc series finish <id>` |
 | the run stops at once: *timeout is a whole number of minutes, 30 to 2880* | the time limit it was started with is out of range | start it again with one inside the range, or leave it empty for 360 |
 
 ## Where to go next
