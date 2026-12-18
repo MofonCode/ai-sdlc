@@ -77,6 +77,8 @@ public sealed class FactoryPipelineTests
         {
             StringAssert.Contains(claude, "~/.claude/settings.json", "Every step that runs the agent writes the credential where a nested claude reads it.");
             StringAssert.Contains(claude, ".env = ((.env // {}) +", "Merged into the settings, not written over them.");
+            StringAssert.Contains(claude, "--arg m 'opus'", "Every process runs the model the run names, never the credential's default (D-251).");
+            StringAssert.Contains(claude, "| .model = $m'", "Named in the settings every claude reads.");
         }
     }
 

@@ -317,6 +317,35 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_build_that_ends_with_its_evidence_current_and_no_verdict_is_started_once_more_and_merges()
+    {
+        // Every factory build of two real runs that recorded green evidence ended in the same minute and was taken out as
+        // never reaching its verification (D-251).
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Wave(First, Second);
+        var processes = new Processes(blocked: Second, stopAtEvidence: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes, buffer: 1);
+
+        Assert.IsEmpty(ran.Record.TakenOut);
+        Assert.AreEqual(RunWave.MergedState, ran.Items.Single(item => item.Item == Second).State);
+        Assert.AreEqual(2, processes.Prompts.Count(prompt => prompt.StartsWith("/sdlc:build " + Second, StringComparison.Ordinal)), "Started once more, and only once.");
+    }
+
+    [TestMethod]
+    public async Task A_build_that_ends_with_no_evidence_is_not_started_again()
+    {
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Wave(First, Second);
+        var processes = new Processes(blocked: Second, noVerdict: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes, buffer: 1);
+
+        Assert.AreEqual(Second, ran.Record.TakenOut.Single().Cycle);
+        Assert.AreEqual(1, processes.Prompts.Count(prompt => prompt.StartsWith("/sdlc:build " + Second, StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
     public async Task A_cycle_a_run_left_out_and_a_person_steered_since_is_taken_from_its_plan_branch_read_again_once_and_built()
     {
         // Series, steer, series (D-250): the cycle an earlier wave took out with questions comes back once a person changed
@@ -728,9 +757,10 @@ public sealed class RunMergeTests
     /// cycle on a blocker, as <c>sdlc wave defer</c> would, when told to; planning a successor opens its cycle and writes
     /// its plan, when told which cycle; anything else does nothing.
     /// </summary>
-    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null) : IAgentProcess
+    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null, bool stopAtEvidence = false) : IAgentProcess
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> prompts = new();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> started = new();
         private int running;
         private int most;
         private int builds;
@@ -791,10 +821,23 @@ public sealed class RunMergeTests
 
                 await Task.Delay(300, cancellationToken);
 
+                // A build that records its evidence for the code it wrote and ends there, as a factory build did; started
+                // again, it verifies.
+                if (stopAtEvidence && id == blocked && started.AddOrUpdate(id, 1, (_, count) => count + 1) == 1)
+                {
+                    Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
+                    Scratch.Run(launch.WorkingDirectory, "add -A");
+                    Scratch.Run(launch.WorkingDirectory, "commit -m \"Code " + id + "\"");
+                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/evidence/head.sha", Scratch.Run(launch.WorkingDirectory, "rev-parse HEAD").Trim() + "\n");
+                    Scratch.Run(launch.WorkingDirectory, "add -A");
+                    Scratch.Run(launch.WorkingDirectory, "commit -m \"Evidence " + id + "\"");
+                    return new AgentExit(0, false, null) { Said = "Evidence recorded." };
+                }
+
                 Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
                 if (!(noVerdict && id == blocked))
                 {
-                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/verify.md", Verify(id == blocked ? "blocked" : "pass"));
+                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/verify.md", Verify(id == blocked && !stopAtEvidence ? "blocked" : "pass"));
                 }
 
                 Scratch.Run(launch.WorkingDirectory, "add -A");

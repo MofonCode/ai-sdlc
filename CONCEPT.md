@@ -1836,7 +1836,8 @@ schedule** (D-143), with the number of waves it may run as its one input, `waves
 one run at a time holds a lock, and the job's timeout is the spend ceiling: a parameter of the run, `timeout`, picked
 when it starts, 30 to 2880 minutes and 360 unless somebody says, never unbounded (D-241). It runs `sdlc series start`, then `sdlc
 series run` in the worktree that printed, which starts the series' process as `sdlc build` starts a build's —
-headless, its tools named, never with permission checks off (D-183, D-202). **What the series may do is the approval
+headless, its tools named, never with permission checks off (D-183, D-202), and every process the run starts uses the
+model its pipeline names, never the credential's default (D-251). **What the series may do is the approval
 setting's** (D-137): under `approval: required` it builds only approved cycles, in wave order, which is the factory
 as it was; under `approval: none` it also plans the ready successors, since nobody reads plans before code there.
 Cycles and waves are a person's slower, more controlled ways to run. Operate is a command a person runs.
@@ -1902,7 +1903,8 @@ changed after the last merge but what a merge of the integration branch brought.
 no cycle covers gets that work written as a successor that `blocks:` it, and is parked on it -- a test that comes and
 goes is one case of this, checked against the evidence first -- one new blocker per cycle, then a person. Either way
 **the wave closes**: it starts nothing more, finishes what is running, and **releases** what it never started, so the
-blocker gets a wave of its own straight away. A cycle that cannot be saved is **taken out** -- its verification stayed
+blocker gets a wave of its own straight away. **A build that stops with its evidence current and no verdict is
+started once more**, at verify, and only once (D-251). A cycle that cannot be saved is **taken out** -- its verification stayed
 blocked, its build stopped before a verdict, its merge conflicted, or the suite failed on the result -- never merged,
 its branch pushed; it is not abandoned, and a person starts a wave from it later. **A take-out says why and what to
 answer** (D-249): the binary's sentence says how it stopped, and the judge, which read what the build handed back, notes
@@ -7889,6 +7891,36 @@ mentioned the command.
 nobody agreed to govern -- produces drafts on a local branch, which bind nothing until a person places them and
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
+
+### D-251 — A build that stops with its evidence current and no verdict is started once more, and the factory names its model
+
+**Governs:** §10.5, §10.6
+
+**Extends D-249**, which told a build that never reached a verdict apart from one that failed it, and **D-233**, whose
+build starts at the step `sdlc status` names.
+
+**Decision.** When a build's own process ends cleanly, with evidence whose `head.sha` carries the code its branch has
+now -- nothing outside `.sdlc/` changed since -- and no verdict, the binary starts the build once more in the same
+worktree. The playbook starts at the step `sdlc status` names, which is then verify, so the second process adjudicates
+and goes on to remediation or its pull request; it builds nothing again. Once, and no more: a build that stops there a
+second time is left as it was, for the wave's judge to read. A process that failed, timed out or hit host trouble is
+not started again here, and evidence older than the branch's code is a build stopped part way through its next pass,
+never a verification to start. Separately, the factory's pipeline writes the model every process it starts uses --
+Opus -- into the agent's own settings, beside its credential.
+
+**Why.** Two real factory runs took out every build they started: eleven in the latest, none merged. Each that
+recorded green evidence -- 607 to 634 tests, none failed, coverage over its floor -- ended in the same minute without
+verifying, its `implement` hand-back taken for the end of the run. Every one ran under the model its credential
+defaulted to; the builds of an earlier series run as a person runs them, under Opus, recorded their evidence and went
+on to their verdicts. Nothing in the playbook or the binary had changed between them. A step the playbook already
+names should not depend on which model reads it, so the binary starts the step; and the factory should not depend on
+a credential's default either.
+
+**Rejected.** *The binary running verify itself*: the verdict's round, its remediation and the pull request are the
+playbook's, and a second path to them would drift from the first. *Starting it again while it makes progress*: the one
+stop seen was after evidence, and an unbounded restart is a loop nobody has seen yet. *Only pinning the model*: it
+rests on a cause inferred from two runs, and the next model's default may stop somewhere else. *A model parameter on
+the run*: one more thing to pick each time, for a choice nobody has asked to make.
 
 ### D-250 — A series takes what earlier runs left out once a person changed it, and never spends a wave on one waiting for answers
 

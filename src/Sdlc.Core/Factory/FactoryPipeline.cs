@@ -31,6 +31,13 @@ public static class FactoryPipeline
     /// <summary>The longest time limit a run takes, in minutes: two days, a weekend's run and no more (D-241).</summary>
     public const int MaximumTimeLimit = 2880;
 
+    /// <summary>
+    /// The model every process the factory starts runs (D-251): the agent's own settings name it, so a run never
+    /// depends on which model its credential defaults to. Builds run under one default ended after recording their
+    /// evidence, every one, where builds run as a person runs them went on to their verdicts.
+    /// </summary>
+    private const string Model = "opus";
+
     /// <summary>Where the factory's pipeline lives in a solution.</summary>
     /// <param name="platform">The platform.</param>
     /// <returns>The path, relative to the root.</returns>
@@ -346,6 +353,8 @@ public static class FactoryPipeline
     /// and the shell, not the agent, reading what that one answered.</para>
     /// <para><strong>Every <c>claude -p</c> reads its standard input from nothing.</strong> Otherwise it waits
     /// three seconds for a prompt on standard input and warns, on every call.</para>
+    /// <para><strong>The model is named in the same settings</strong>, so every process the run starts uses
+    /// <see cref="Model"/>, not the one the credential defaults to (D-251).</para>
     /// </remarks>
     private static IEnumerable<string> Credential(string indent, bool check)
     {
@@ -361,7 +370,8 @@ public static class FactoryPipeline
         yield return indent + "# And in the agent's own settings, since a claude the agent starts is handed no credential.";
         yield return indent + "if [ -n \"${ANTHROPIC_API_KEY:-}\" ]; then name=ANTHROPIC_API_KEY; else name=CLAUDE_CODE_OAUTH_TOKEN; fi";
         yield return indent + "mkdir -p ~/.claude && { [ -s ~/.claude/settings.json ] || echo '{}' > ~/.claude/settings.json; }";
-        yield return indent + "jq --arg n \"$name\" --arg v \"${!name:-}\" '.env = ((.env // {}) + {($n): $v})' ~/.claude/settings.json > ~/.claude/settings.json.new && mv ~/.claude/settings.json.new ~/.claude/settings.json && chmod 600 ~/.claude/settings.json";
+        yield return indent + "# And the model every claude here runs, rather than whichever the credential defaults to (D-251).";
+        yield return indent + "jq --arg n \"$name\" --arg v \"${!name:-}\" --arg m '" + Model + "' '.env = ((.env // {}) + {($n): $v}) | .model = $m' ~/.claude/settings.json > ~/.claude/settings.json.new && mv ~/.claude/settings.json.new ~/.claude/settings.json && chmod 600 ~/.claude/settings.json";
 
         if (check)
         {
