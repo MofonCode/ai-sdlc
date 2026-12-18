@@ -548,13 +548,59 @@ public static class BuildRun
         }
     }
 
+    /// <remarks>
+    /// <para><strong>A build that ends with its evidence current and no verdict is started once more</strong> (D-251).
+    /// The playbook starts at the step <c>sdlc status</c> names, which is then verify, so the second process
+    /// adjudicates and goes on from there; it builds nothing again. Every factory build of two real runs that recorded
+    /// green evidence ended in the same minute, its <c>implement</c> hand-back taken for the end of the run, and each
+    /// was taken out as never reaching its verification. Once more and no more: a build that stops there a second
+    /// time stopped for a reason, and the wave's judge reads it.</para>
+    /// <para><strong>Current means its <c>head.sha</c> carries the code the branch has now</strong>: nothing outside
+    /// <c>.sdlc/</c> changed since. Evidence from before a later change is a build that stopped part way through its
+    /// next pass, which is the judge's to read, never a verification to start.</para>
+    /// </remarks>
     private sealed class LaunchHandler(IAgentProcess agents) : IRequestHandler<Launch, AgentExit>
     {
-        public Task<Result<AgentExit>> Handle(Launch request, CancellationToken cancellationToken)
+        public async Task<Result<AgentExit>> Handle(Launch request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
 
-            return Start(agents, request.Worktree, tools => ArgumentsFor(request.Id, request.PluginDirectory, tools, request.InRun), cancellationToken);
+            Result<AgentExit> first = await Start(agents, request.Worktree, Arguments, cancellationToken).ConfigureAwait(false);
+
+            if (first.IsFailed || !first.Value.Succeeded || request.Id is not { } id || !await StoppedBeforeVerify(request.Worktree, id, cancellationToken).ConfigureAwait(false))
+            {
+                return first;
+            }
+
+            Result<AgentExit> again = await Start(agents, request.Worktree, Arguments, cancellationToken).ConfigureAwait(false);
+
+            return again.IsFailed
+                ? first
+                : Result.Ok(again.Value with { Refused = [.. first.Value.Refused, .. again.Value.Refused] });
+
+            IReadOnlyList<string> Arguments(IReadOnlyList<string> tools) => ArgumentsFor(request.Id, request.PluginDirectory, tools, request.InRun);
+        }
+
+        /// <summary>Whether the build recorded evidence for the code it has now, and wrote no verdict.</summary>
+        private static async Task<bool> StoppedBeforeVerify(string worktree, CycleId id, CancellationToken cancellationToken)
+        {
+            Cycle cycle = new(id, worktree);
+            string head = Path.Combine(cycle.EvidenceDirectory, Evidence.RecordEvidence.HeadFileName);
+
+            if (File.Exists(cycle.PathOf(ArtifactKind.Verify)) || !File.Exists(head))
+            {
+                return false;
+            }
+
+            string recorded = (await File.ReadAllTextAsync(head, cancellationToken).ConfigureAwait(false)).Trim();
+
+            if (recorded.Length == 0)
+            {
+                return false;
+            }
+
+            (int code, _) = await Runs.LongProcess.Git(worktree, cancellationToken, "diff", "--quiet", recorded, "HEAD", "--", ".", ":(exclude)" + Cycle.SdlcDirectoryName).ConfigureAwait(false);
+            return code == 0;
         }
     }
 }
