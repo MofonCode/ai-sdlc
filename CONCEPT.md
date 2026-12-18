@@ -1834,9 +1834,11 @@ a plan approved on one machine still matches on another.
 **The factory runs only series** (D-205): one series from `development`, **started by a person and never on a
 schedule** (D-143), with the number of waves it may run as its one input, `waves`. Starting it is the confirmation,
 one run at a time holds a lock, and the job's timeout is the spend ceiling: a parameter of the run, `timeout`, picked
-when it starts, 30 to 2880 minutes and 360 unless somebody says, never unbounded (D-241). It runs `sdlc series start`, then `sdlc
+when it starts, 30 to 2880 minutes and 360 unless somebody says, never unbounded (D-241); the series is told when the job ends and pauses before it, and **the run, not the series,
+remembers which series it carries**, so a rerun of it continues the same one (D-252). It runs `sdlc series start`, then `sdlc
 series run` in the worktree that printed, which starts the series' process as `sdlc build` starts a build's —
-headless, its tools named, never with permission checks off (D-183, D-202). **What the series may do is the approval
+headless, its tools named, never with permission checks off (D-183, D-202), and every process the run starts uses the
+model its pipeline names, never the credential's default (D-251). **What the series may do is the approval
 setting's** (D-137): under `approval: required` it builds only approved cycles, in wave order, which is the factory
 as it was; under `approval: none` it also plans the ready successors, since nobody reads plans before code there.
 Cycles and waves are a person's slower, more controlled ways to run. Operate is a command a person runs.
@@ -1902,7 +1904,8 @@ changed after the last merge but what a merge of the integration branch brought.
 no cycle covers gets that work written as a successor that `blocks:` it, and is parked on it -- a test that comes and
 goes is one case of this, checked against the evidence first -- one new blocker per cycle, then a person. Either way
 **the wave closes**: it starts nothing more, finishes what is running, and **releases** what it never started, so the
-blocker gets a wave of its own straight away. A cycle that cannot be saved is **taken out** -- its verification stayed
+blocker gets a wave of its own straight away. **A build that stops with its evidence current and no verdict is
+started once more**, at verify, and only once (D-251). A cycle that cannot be saved is **taken out** -- its verification stayed
 blocked, its build stopped before a verdict, its merge conflicted, or the suite failed on the result -- never merged,
 its branch pushed; it is not abandoned, and a person starts a wave from it later. **A take-out says why and what to
 answer** (D-249): the binary's sentence says how it stopped, and the judge, which read what the build handed back, notes
@@ -1929,7 +1932,11 @@ again**: it waits for its answers, and the waves go on to what is ready. So the 
 remediate, series, and nobody builds by hand. **A run loses at most the step it was on**: each step is committed as
 it finishes, each wave pushed, a build starts at the step its cycle's status names, and a run that stops before its pull
 request says so, however its last process exited (D-233). **A run that stops is continued, never restarted**: running it
-again picks up the wave it stopped in (D-230). The series' record, `.sdlc/series/<id>/series.json`, is written only by
+again picks up the wave it stopped in (D-230), on any machine, its worktree and branches taken from the remote when the
+machine has none. **A run with a time limit pauses before it rather than fail**: nothing new starts 45 minutes before
+it, what runs is stopped and pushed 10 minutes before it, and the series stays open, one at a time, until it is
+continued or **finished** -- its open wave closed where it stands and its pull request opened for what it has, the rest
+left for the next series (D-252). The series' record, `.sdlc/series/<id>/series.json`, is written only by
 the binary and says which waves it started and what each carried; membership in a series lives there and nowhere else.
 A check a newer release tightened, refusing a cycle that passed under an older one, is accepted by a person in the
 approval ledger rather than rebuilt for (D-237).
@@ -7889,6 +7896,68 @@ mentioned the command.
 nobody agreed to govern -- produces drafts on a local branch, which bind nothing until a person places them and
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
+
+### D-252 — A run with a time limit pauses before it, the run remembers its series, and a series can be finished early
+
+**Governs:** §10.5, §10.6
+
+**Extends D-230**, whose continue needed the machine the series ran on, **D-233**, whose run lost at most the step in
+hand only when a wave closed and pushed, and **D-241**, whose ceiling ended a run with nothing to show for it.
+
+**Decision.** `sdlc series run --until <time>` is told when its run must be done. Forty-five minutes before then no
+wave and no step starts; ten minutes before, every step still running is stopped -- a build's branch pushed as its last
+commit left it, a planning step's worktree cleared -- and the open wave and the series are recorded **paused**, pushed,
+and the command exits zero. A wave pushes its branch as each step lands, and a series as each wave starts. A paused
+series is **open**: `sdlc series start` refuses while one stands, naming it. `sdlc series run <id>` continues it from
+any machine, opening its worktree, its wave's and its builds' branches from `origin` where the machine has none.
+`sdlc series finish <id>` cuts it short: no wave starts, the open wave closes where it stands -- what it never built
+released, a build that reached no merge taken out with nothing to ask -- and is merged, and the pull request is opened
+for what the series has; D-250 has the next series take the rest. The factory's pipeline records when each attempt
+starts, passes `--until`, and **remembers the series its run carries on the run, not in the series**: a tag on Azure
+DevOps, an artifact on GitHub. An attempt continues the series asked for, else the one its run already carries, else
+starts one; `sdlc factory run --series <id>` asks for one from a new run.
+
+**Why.** A real factory run reached its six-hour limit partway through its second wave and was killed: the wave's
+record and its branch were never pushed, no pull request was opened, and the night's work was on build branches nothing
+pointed to. A limit is a reason to stop spending, not a reason to lose what was spent. The person wanted a rerun of the
+same run to carry on where it stopped, and a way to take what a series has when carrying on is not worth it.
+
+**Rejected.** *Unbounded runs*: D-241's ceiling stands; it is what stops the next loop nobody has thought of. *Opening
+the pull request at the limit*: a series cut short by the clock is not finished, and its open work would be orphaned;
+finishing is a person's call. *Recording the pipeline's run in the series' record*: the series would carry one
+platform's logic; the run keeps the link. *Two jobs passing the series id as an output*: unverified across reruns, and
+more pipeline for the same result. *A margin a person sets*: nobody has asked to tune it, and a pause early loses
+nothing.
+
+### D-251 — A build that stops with its evidence current and no verdict is started once more, and the factory names its model
+
+**Governs:** §10.5, §10.6
+
+**Extends D-249**, which told a build that never reached a verdict apart from one that failed it, and **D-233**, whose
+build starts at the step `sdlc status` names.
+
+**Decision.** When a build's own process ends cleanly, with evidence whose `head.sha` carries the code its branch has
+now -- nothing outside `.sdlc/` changed since -- and no verdict, the binary starts the build once more in the same
+worktree. The playbook starts at the step `sdlc status` names, which is then verify, so the second process adjudicates
+and goes on to remediation or its pull request; it builds nothing again. Once, and no more: a build that stops there a
+second time is left as it was, for the wave's judge to read. A process that failed, timed out or hit host trouble is
+not started again here, and evidence older than the branch's code is a build stopped part way through its next pass,
+never a verification to start. Separately, the factory's pipeline writes the model every process it starts uses --
+Opus -- into the agent's own settings, beside its credential.
+
+**Why.** Two real factory runs took out every build they started: eleven in the latest, none merged. Each that
+recorded green evidence -- 607 to 634 tests, none failed, coverage over its floor -- ended in the same minute without
+verifying, its `implement` hand-back taken for the end of the run. Every one ran under the model its credential
+defaulted to; the builds of an earlier series run as a person runs them, under Opus, recorded their evidence and went
+on to their verdicts. Nothing in the playbook or the binary had changed between them. A step the playbook already
+names should not depend on which model reads it, so the binary starts the step; and the factory should not depend on
+a credential's default either.
+
+**Rejected.** *The binary running verify itself*: the verdict's round, its remediation and the pull request are the
+playbook's, and a second path to them would drift from the first. *Starting it again while it makes progress*: the one
+stop seen was after evidence, and an unbounded restart is a loop nobody has seen yet. *Only pinning the model*: it
+rests on a cause inferred from two runs, and the next model's default may stop somewhere else. *A model parameter on
+the run*: one more thing to pick each time, for a choice nobody has asked to make.
 
 ### D-250 — A series takes what earlier runs left out once a person changed it, and never spends a wave on one waiting for answers
 

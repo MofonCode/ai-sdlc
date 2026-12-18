@@ -590,7 +590,7 @@ cycle's head is recorded by recording the last cycle's evidence again on top of 
 
 ---
 
-## A wave, a series, and a run's own commands — the eight ways they are refused
+## A wave, a series, and a run's own commands — the ten ways they are refused
 
 A wave carries its cycles to `wave/<id>`; a series starts waves one after another and merges each into `series/<id>`,
 in a worktree of its own (D-234). `sdlc wave run` works on a wave's branch, `sdlc report --run` on a run's branch,
@@ -624,6 +624,25 @@ The pipeline refuses the same range itself, so a run started from the platform's
 which only its worktree carries.
 
 **Next:** run it in the worktree `sdlc series start` printed, pass that path with `--solution`, or name the series.
+
+### a series still open
+
+`sdlc series start` -- or a factory run asked for no series -- found a series paused at its run's time limit and not
+finished (D-252). A paused series is open: its open wave and its builds are pushed, and a second series would plan and
+build the same work beside it. One open series at a time.
+
+**Next:** continue it -- `/sdlc:series <id>`, a rerun of the pipeline run that started it, or `sdlc factory run
+--series <id>` -- or cut it short with `sdlc series finish <id>`, which opens its pull request for what it has and
+leaves the rest for the next series. A series rejected with `abandoned.md` beside its record is not open.
+
+### a series the factory cannot continue
+
+`sdlc factory run --series <id>` was given something that is not a series' id, or the factory's pipeline was written
+before a run could continue a series, so it takes no `series` input and the platform would refuse it in words about
+inputs (D-252).
+
+**Next:** name the series by its id, as `sdlc series status` shows it. For an older pipeline, run `sdlc factory` and
+merge what it writes, as the upgrade pipeline does -- or continue the series on this machine with `/sdlc:series <id>`.
 
 ### not on a run's branch
 

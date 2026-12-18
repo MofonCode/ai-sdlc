@@ -103,6 +103,14 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, ApprovalReq
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Runs.RunAlert>? Alerts { get; init; }
 
+    /// <summary>
+    /// When it paused at its run's time limit, its open wave and branches pushed, or null while it runs or once it is
+    /// finished (D-252). A paused series is open: it is continued with <c>sdlc series run</c> or cut short with
+    /// <c>sdlc series finish</c>, and no other series starts while it stands.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Paused { get; init; }
+
     private static readonly JsonSerializerOptions _options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,

@@ -101,6 +101,13 @@ public sealed record WaveRecord(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<RunAlert>? Alerts { get; init; }
 
+    /// <summary>
+    /// When it paused at its run's time limit, everything it had pushed, or null while it is running, closed or stopped
+    /// for another reason (D-252). Running it again clears it and takes up where it paused.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Paused { get; init; }
+
     /// <summary>The waves' folder's name, under <c>.sdlc/</c>.</summary>
     public const string DirectoryName = "waves";
 

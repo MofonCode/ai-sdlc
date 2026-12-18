@@ -1326,9 +1326,10 @@ static async Task<int> FactoryRunCommand(Workspace workspace, CommandLine line)
     }
 
     line.TryOption("pipeline", out string? pipeline);
+    line.TryOption("series", out string? series);
 
     Result<StartFactory.Response> start = await workspace
-        .Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(buffer, pipeline, timeLimit))
+        .Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(buffer, pipeline, timeLimit, series))
         .ConfigureAwait(false);
 
     if (start.IsFailed)
@@ -1892,18 +1893,23 @@ static async Task<int> SeriesCommand(CommandLine line)
             }).ConfigureAwait(false);
 
         case "RUN":
-            return await Workspace.Run(rest, workspace => SeriesRunCommand(workspace, rest)).ConfigureAwait(false);
+            return await Workspace.Run(rest, workspace => SeriesRunCommand(workspace, rest, finish: false)).ConfigureAwait(false);
+
+        case "FINISH":
+            return await Workspace.Run(rest, workspace => SeriesRunCommand(workspace, rest, finish: true)).ConfigureAwait(false);
 
         default:
-            await Console.Error.WriteLineAsync("Which? 'sdlc series start [--buffer <n>]', 'sdlc series status [<id>]' or 'sdlc series run [<id>]'. A wave's own commands are 'sdlc wave'.").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("Which? 'sdlc series start [--buffer <n>]', 'sdlc series status [<id>]', 'sdlc series run [<id>] [--until <time>]' or 'sdlc series finish [<id>]'. A wave's own commands are 'sdlc wave'.").ConfigureAwait(false);
             return ExitCode.Usage;
     }
 }
 
 // A series run to its end from its worktree: each wave started, merged and tested, then one pull request. The factory
-// runs this.
-static async Task<int> SeriesRunCommand(Workspace workspace, CommandLine rest)
+// runs this. With finish, it is cut short: no new wave, the open one closed where it stands, and the pull request for
+// what it has (D-252).
+static async Task<int> SeriesRunCommand(Workspace workspace, CommandLine rest, bool finish)
 {
+    string verb = finish ? "finish" : "run";
     string? on = workspace.Repository.IsRepository(workspace.SolutionRoot) ? workspace.Repository.CurrentBranch(workspace.SolutionRoot) : null;
     string? id = rest.Arguments.Count > 0
         ? rest.Arguments[0]
@@ -1913,18 +1919,38 @@ static async Task<int> SeriesRunCommand(Workspace workspace, CommandLine rest)
     {
         await Console.Error.WriteLineAsync(string.Create(
             CultureInfo.InvariantCulture,
-            $"Which series? This is {on ?? "no branch"}. Name its worktree: 'sdlc series run --solution <worktree>', as 'sdlc series start' printed it."))
+            $"Which series? This is {on ?? "no branch"}. Name it: 'sdlc series {verb} <id>'."))
             .ConfigureAwait(false);
         return ExitCode.Usage;
     }
 
+    DateTimeOffset? until = null;
+
+    if (rest.TryOption("until", out string? limit))
+    {
+        if (finish || !DateTimeOffset.TryParse(limit, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset parsed))
+        {
+            await Console.Error.WriteLineAsync(finish
+                ? "A series is finished at once: --until is for 'sdlc series run'."
+                : $"--until is the time the run must be done by, as 2026-12-16T04:43:00Z, and '{limit}' is not one.").ConfigureAwait(false);
+            return ExitCode.Usage;
+        }
+
+        until = parsed;
+    }
+
+    // Asked from anywhere else -- the main checkout, a rerun on a fresh agent -- it runs in the series' worktree, opened
+    // from the remote when this machine has none (D-252).
     if (!string.Equals(on, RunBranch.SeriesPrefix + id, StringComparison.Ordinal))
     {
-        await Console.Error.WriteLineAsync(string.Create(
-            CultureInfo.InvariantCulture,
-            $"Series {id} runs in its own worktree, on series/{id}, and {workspace.SolutionRoot} is on {on ?? "no branch"}. Pass --solution with the path 'sdlc series start' printed."))
-            .ConfigureAwait(false);
-        return ExitCode.Refused;
+        Result<string> place = await SeriesWorktree(workspace, id).ConfigureAwait(false);
+
+        if (place.IsFailed)
+        {
+            return await Report(place, ExitCode.Refused).ConfigureAwait(false);
+        }
+
+        return await Workspace.RunAt(place.Value, inSeries => SeriesRunCommand(inSeries, rest, finish)).ConfigureAwait(false);
     }
 
     if (await BuildPlugin().ConfigureAwait(false) is not { } plugin)
@@ -1932,15 +1958,19 @@ static async Task<int> SeriesRunCommand(Workspace workspace, CommandLine rest)
         return ExitCode.Usage;
     }
 
-    await Console.Error.WriteLineAsync(string.Create(
-        CultureInfo.InvariantCulture,
-        $"Running series {id} in {workspace.SolutionRoot}. For each wave this starts a process to plan it, builds its cycles a few at a time in processes of their own, merges each that passes into series/{id} with the suite run on the result, and records the wave; then one pull request. It asks nothing, and this waits for it."))
+    await Console.Error.WriteLineAsync(finish
+        ? string.Create(
+            CultureInfo.InvariantCulture,
+            $"Finishing series {id} in {workspace.SolutionRoot}: no new wave starts, its open wave closes where it stands and is merged, and its pull request is opened for what it has. What it never finished is left for the next series.")
+        : string.Create(
+            CultureInfo.InvariantCulture,
+            $"Running series {id} in {workspace.SolutionRoot}. For each wave this starts a process to plan it, builds its cycles a few at a time in processes of their own, merges each that passes into series/{id} with the suite run on the result, and records the wave; then one pull request. It asks nothing, and this waits for it.{(until is { } by ? string.Create(CultureInfo.InvariantCulture, $" It must be done by {by:yyyy-MM-dd HH:mm} UTC: it starts nothing new from {Sdlc.Core.Runs.RunDeadline.StopStarting(by):HH:mm}, stops what is running at {Sdlc.Core.Runs.RunDeadline.StopAll(by):HH:mm}, and pauses with everything pushed.") : string.Empty)}"))
         .ConfigureAwait(false);
     await ToolsInEffect(workspace.SolutionRoot).ConfigureAwait(false);
     Sdlc.Core.Runs.RunLog log = await RunLogFor(workspace, RunKind.Series, id).ConfigureAwait(false);
 
     Result<DriveSeries.Response> driven = await workspace
-        .Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(id, plugin, log))
+        .Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(id, plugin, log, until, finish))
         .ConfigureAwait(false);
 
     if (driven.IsFailed)
@@ -1951,6 +1981,16 @@ static async Task<int> SeriesRunCommand(Workspace workspace, CommandLine rest)
     if (driven.Value.Said is { Length: > 0 } said)
     {
         await Console.Out.WriteLineAsync(said).ConfigureAwait(false);
+    }
+
+    // Paused at its time limit is not a failure: nothing went wrong and nothing is lost (D-252).
+    if (driven.Value.Paused)
+    {
+        await Console.Error.WriteLineAsync(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Series {id} paused, everything pushed. Continue it with 'sdlc series run {id}', or cut it short with 'sdlc series finish {id}'."))
+            .ConfigureAwait(false);
+        return ExitCode.Ok;
     }
 
     // Stopped before its pull request -- a process that ended partway, or a merge that waits on a person -- is never a
@@ -1965,6 +2005,43 @@ static async Task<int> SeriesRunCommand(Workspace workspace, CommandLine rest)
     }
 
     return ExitCode.Ok;
+}
+
+// The series' worktree: the one this machine has on series/<id>, or one opened from the remote's branch, fetched first,
+// so a series paused or killed elsewhere is continued here (D-252).
+static async Task<Result<string>> SeriesWorktree(Workspace workspace, string id)
+{
+    string root = workspace.SolutionRoot;
+    string branch = RunBranch.SeriesPrefix + id;
+
+    if (workspace.Repository.Worktrees(root).FirstOrDefault(tree => string.Equals(tree.Branch, branch, StringComparison.Ordinal)) is { Path: { } found })
+    {
+        return Result.Ok(found);
+    }
+
+    workspace.Repository.Git(root, "fetch origin");
+
+    if (!workspace.Repository.RefExists(root, branch))
+    {
+        if (!workspace.Repository.RefExists(root, "origin/" + branch))
+        {
+            return Result.Fail<string>(string.Create(
+                CultureInfo.InvariantCulture,
+                $"There is no series {id} here or on origin: no {branch} branch to run it from. 'sdlc series start' starts one."));
+        }
+
+        Result<string> tracked = workspace.Repository.Git(root, string.Create(CultureInfo.InvariantCulture, $"branch {branch} origin/{branch}"));
+
+        if (tracked.IsFailed)
+        {
+            return tracked;
+        }
+    }
+
+    string place = Path.GetFullPath(Path.Combine(root, RunBranch.WorktreePath(root, RunKind.Series, id)));
+    Result<string> opened = workspace.Repository.Git(root, string.Create(CultureInfo.InvariantCulture, $"worktree add \"{place}\" {branch}"));
+    await Console.Error.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Opened series {id}'s worktree at {place}, from {branch}.")).ConfigureAwait(false);
+    return opened.IsFailed ? opened : Result.Ok(place);
 }
 
 // A run's log in the main checkout, every event also on standard error as it happens, and where it is said first so a

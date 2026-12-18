@@ -204,7 +204,8 @@ internal static class Usage
                                      The list is all it takes on. Prints the worktree's path alone;
                                      what it will do, its list and the next command go to standard
                                      error. Under approval: required it builds only approved
-                                     cycles. Refuses a buffer below one.
+                                     cycles. Refuses a buffer below one, and while a series paused
+                                     at its time limit is still open, naming it: one at a time.
             series status [<id>]     The series' list and where each item on it was taken, its
                                      waves and each one's kind, each item's cycle and where it
                                      stands, which of its steps its own files show done, and each
@@ -213,7 +214,8 @@ internal static class Usage
                                      series branch. Every warning and error its waves met comes
                                      first, under Needs attention, and an open wave's last
                                      activity after it.
-            series run [<id>]        Run the series to its end from its worktree: start a wave from
+            series run [<id>] [--until <time>]
+                                     Run the series to its end from its worktree: start a wave from
                                      the series' latest, handing it the list; when it closes, merge
                                      it into series/<id> -- reusing the wave's last test run when
                                      the series did not move, else testing the merge -- copy what it
@@ -227,9 +229,18 @@ internal static class Usage
                                      goes to standard error and to .sdlc/logs/series-<id>.log in
                                      the main checkout, each WARNING and ERROR marked; on a
                                      pipeline each is raised as its annotation too. Exits non-zero
-                                     when it stops before its pull request. --solution names the
-                                     worktree 'series start' printed. The factory runs this.
-            factory run [--buffer <n>] [--timeout <minutes>] [--pipeline <name>]
+                                     when it stops before its pull request. Run from anywhere else
+                                     it runs in the series' worktree, opened from origin when this
+                                     machine has none. --until is the time it must be done by: 45
+                                     minutes before it nothing new starts, 10 minutes before it what
+                                     runs is stopped and pushed, and the series pauses, open, and
+                                     exits zero; running it again continues it. The factory runs this.
+            series finish [<id>]     Cut a series short: no new wave starts, its open wave closes
+                                     where it stands -- what it never built released, a build that
+                                     reached no merge left on its pushed branch with nothing to ask
+                                     -- and is merged, and its pull request is opened for what it
+                                     has. What it left, the next series takes.
+            factory run [--buffer <n>] [--timeout <minutes>] [--pipeline <name>] [--series <id>]
                                      Start the factory on the recorded platform, through its own
                                      CLI signed in as you: 'gh workflow run sdlc-factory.yml' on
                                      GitHub, 'az pipelines run --name sdlc-factory' on Azure
@@ -237,14 +248,17 @@ internal static class Usage
                                      branch, with the cycle buffer its series hands each wave (2
                                      unless --buffer says) and the run's time limit, its spend
                                      ceiling (360 minutes unless --timeout says, 30 to 2880).
-                                     Prints the command, then runs it. Refuses on a local
-                                     solution, with no pipeline written, a time limit out of
-                                     range, or one asked of a pipeline written before it could
-                                     be picked.
+                                     --series continues a paused series rather than start one; a
+                                     rerun of the run that started it does so unasked. Prints the
+                                     command, then runs it. Refuses on a local solution, with no
+                                     pipeline written, a time limit out of range, a series that is
+                                     not an id, or either asked of a pipeline written before it
+                                     could be.
             factory                  Write the factory's pipeline for the recorded platform: a run
                                      a person starts, never a schedule, of one series from the
                                      integration branch -- 'series start' with the cycle buffer
-                                     asked for as its input, then 'series run' in its worktree --
+                                     asked for as its input, or the series the run already carries,
+                                     then 'series run' told when the time limit ends the job --
                                      one run at a time, inside the time limit picked when it
                                      starts, six hours unless somebody says, proving the hooks
                                      refuse before it builds, and publishing the sitrep. It never
