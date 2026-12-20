@@ -90,6 +90,25 @@ the spend ceiling. It is a parameter of the run, `timeout`, beside `buffer`: 360
 run that loops on nothing is still stopped. A hosted agent ends a job at six hours whatever the limit says; a
 self-hosted one honours it.
 
+**At the limit the series pauses; it does not fail** (D-252). The run tells the series when its job ends. Forty-five
+minutes before then, nothing new starts; ten minutes before, whatever is still running is stopped and its branch
+pushed, the open wave and the series are pushed, and the job ends green with a warning that the series is paused.
+**A paused series is open**, and you have three ways on:
+
+- **Rerun the run** — the job, from the run's page. The run remembers the series it carries — a tag on the run on Azure
+  DevOps, an artifact on GitHub — so the rerun continues the same series, on whichever agent picks it up, with a fresh
+  time limit. A job killed before it could pause -- a lost agent -- is rerun the same way. Where the platform offers no
+  rerun of a job that ended green, start a new run for it, below.
+- **Start a new run for it** — `sdlc factory run --series <id>`, or the `series` field on the run's form — when the
+  rerun is not to hand, or you want a newer `sdlc` than the run's commit pinned.
+- **Cut it short** — `sdlc series finish <id>` on your machine, or `/sdlc:series <id> --finish`: no new wave, the open
+  one closed where it stands and merged, and the pull request opened for what the series has. What it never finished
+  is left for the next series, which takes it.
+
+A new run with no series asked for is refused while one is paused, naming it: two series would build the same work.
+You can also continue a paused series on your own machine, `/sdlc:series <id>`, which opens its worktree from
+`origin`.
+
 The agent signs in with **either** an API key (`ANTHROPIC_API_KEY`) or a subscription token from
 `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`); the API key wins when both are set. What you set up for
 it, once, is `setting-up-the-factory.md`, and the command prints the short version again. **The run's builds and

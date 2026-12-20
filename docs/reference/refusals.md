@@ -83,6 +83,8 @@ The two hooks return no exit code to you: they stop the agent's action, and the 
 | [a buffer below one](../guides/handling-refusals.md#a-buffer-below-one) | give a number of at least one, or leave `--buffer` out for 2 |
 | [a time limit the factory cannot take](../guides/handling-refusals.md#a-time-limit-the-factory-cannot-take) | give 30 to 2880 minutes, or leave `--timeout` out for 360; write an older pipeline again with `sdlc factory` |
 | [not on a series' branch](../guides/handling-refusals.md#not-on-a-series-branch) | run it in the series' worktree, pass it with `--solution`, or name the series |
+| [a series still open](../guides/handling-refusals.md#a-series-still-open) | continue the paused series, or finish it with `sdlc series finish <id>` |
+| [a series the factory cannot continue](../guides/handling-refusals.md#a-series-the-factory-cannot-continue) | name the series by its id; write an older pipeline again with `sdlc factory`, or continue it with `/sdlc:series <id>` |
 | [not on a run's branch](../guides/handling-refusals.md#not-on-a-runs-branch) | run it in the wave's worktree, or pass it with `--solution`; `sdlc build --run` is now `sdlc wave run` |
 | [a cycle a wave cannot park](../guides/handling-refusals.md#a-cycle-a-wave-cannot-park) | defer only a planned cycle that is not parked, under a slug no successor uses |
 | [a second blocker for one cycle](../guides/handling-refusals.md#a-second-blocker-for-one-cycle) | nothing in the wave: the cycle is taken out, and a person reads the report |

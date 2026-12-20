@@ -333,10 +333,12 @@ Every process it starts is given Claude Code's
 background work after ten minutes and exits 0, which once killed a twenty-minute evidence run and looked like a clean
 finish. `sdlc wave run` and `sdlc series run` exit non-zero whenever they stop before their pull request.
 
-**A series that stops partway** — a usage limit reached, the session closed — **is continued with
-`/sdlc:series <id>`**. It runs the series again in its worktree, and the wave it stopped in reads its branch and its
-record and carries on before the series starts the next: an item never started is started, a cycle part-planned is
-planned from where it stopped, and one already built is left alone (D-230).
+**A series that stops partway** — a usage limit reached, the session closed — **or pauses at a factory run's time
+limit, is continued with `/sdlc:series <id>`**. It runs the series again in its worktree, opened from `origin` when
+this machine has none, and the wave it stopped in reads its branch and its record and carries on before the series
+starts the next: an item never started is started, a cycle part-planned is planned from where it stopped, and one
+already built is left alone (D-230, D-252). **To take what a paused series has instead**, `/sdlc:series <id> --finish`
+opens its pull request now and leaves the rest for the next series.
 
 **With several cycles approved**, *build it* with no id — `/sdlc:build` — builds, verifies and remediates them
 all, each on its own branch, opens a pull request for each, and ends with the sitrep:

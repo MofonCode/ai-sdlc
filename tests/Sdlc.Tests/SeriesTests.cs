@@ -177,8 +177,8 @@ public sealed class SeriesTests
 
         Assert.IsTrue(started.IsSuccess, string.Join("; ", started.Errors.Select(e => e.Message)));
         Assert.AreEqual(Branch, started.Value.Branch);
-        StringAssert.Contains(git.Ran.Single().Arguments, "worktree add --no-track -b " + Branch);
-        StringAssert.EndsWith(git.Ran.Single().Arguments, " origin/development");
+        StringAssert.Contains(git.Ran.Single(ran => ran.Arguments.StartsWith("worktree", StringComparison.Ordinal)).Arguments, "worktree add --no-track -b " + Branch);
+        StringAssert.EndsWith(git.Ran.Single(ran => ran.Arguments.StartsWith("worktree", StringComparison.Ordinal)).Arguments, " origin/development");
         StringAssert.Contains(started.Value.Worktree.Replace('\\', '/'), ".series/" + Run);
         Assert.AreEqual(".sdlc/series/" + Run + "/series.json", git.Commits.Single().Single());
 

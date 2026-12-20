@@ -85,6 +85,13 @@ public static class StartSeries
                 return Result.Fail<Response>("A series runs on a branch of its own, and this is not a git repository.");
             }
 
+            if (Paused(root) is { } open)
+            {
+                return Result.Fail<Response>(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Series {open.Id} paused at its run's time limit at {open.Paused:yyyy-MM-dd HH:mm} UTC and is still open; a second series would build the same work. Continue it -- 'sdlc series run {open.Id}', a rerun of the pipeline run that started it, or 'sdlc factory run --series {open.Id}' -- or cut it short with 'sdlc series finish {open.Id}', which opens the pull request for what it has."));
+            }
+
             string integration = await SolutionDocument.IntegrationBranchOf(root, cancellationToken).ConfigureAwait(false);
 
             if (new[] { "origin/" + integration, integration }.FirstOrDefault(name => repository.RefExists(root, name)) is not { } from)
@@ -121,6 +128,37 @@ public static class StartSeries
             return committed.IsFailed
                 ? committed
                 : Result.Ok(new Response(id, branch, worktree, from, record));
+        }
+
+        /// <summary>
+        /// A series paused at its run's time limit and not rejected, on the remote or here, the remote's record read first
+        /// since a continue elsewhere wrote it; or null. One open series at a time (D-252).
+        /// </summary>
+        private SeriesRecord? Paused(string root)
+        {
+            Result<string> listed = repository.Git(root, "for-each-ref --format=%(refname:short) refs/remotes/origin/series/ refs/heads/series/");
+            HashSet<string> seen = new(StringComparer.Ordinal);
+
+            foreach (string reference in (listed.ValueOrDefault ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                string id = reference[(reference.IndexOf(RunBranch.SeriesPrefix, StringComparison.Ordinal) + RunBranch.SeriesPrefix.Length)..];
+
+                if (!seen.Add(id))
+                {
+                    continue;
+                }
+
+                string folder = SeriesRecord.RelativeDirectory(id);
+
+                if (repository.ReadAt(root, reference, folder + "/" + SeriesRecord.FileName) is { } text
+                    && SeriesRecord.Parse(text, reference) is { IsSuccess: true, Value: { Paused: not null } paused }
+                    && !repository.PathExistsAt(root, reference, folder + "/" + SeriesRecord.AbandonedFileName))
+                {
+                    return paused;
+                }
+            }
+
+            return null;
         }
     }
 }

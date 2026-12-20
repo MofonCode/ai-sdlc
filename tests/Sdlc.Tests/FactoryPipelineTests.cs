@@ -86,12 +86,12 @@ public sealed class FactoryPipelineTests
     [TestMethod]
     [DataRow(Platform.GitHub)]
     [DataRow(Platform.AzureDevOps)]
-    public void The_run_names_the_model_its_builds_and_planning_steps_use_before_the_series_starts(Platform platform)
+    public void The_run_names_the_model_its_builds_and_planning_steps_use_before_the_series_runs(Platform platform)
     {
         string pipeline = FactoryPipeline.Text(platform, "development");
 
         int named = pipeline.IndexOf("export " + BuildRun.ModelVariable + "=opus", StringComparison.Ordinal);
-        int series = pipeline.IndexOf("sdlc series start", StringComparison.Ordinal);
+        int series = pipeline.IndexOf("sdlc series run", StringComparison.Ordinal);
 
         Assert.IsTrue(named > 0 && series > named, "The model is in the environment the series' binary starts its processes from (D-251).");
     }
@@ -172,7 +172,7 @@ public sealed class FactoryPipelineTests
         string factory = FactoryPipeline.Text(platform, "development");
 
         Assert.IsFalse(factory.Contains("plugin install", StringComparison.Ordinal), "The factory installs no plugin.");
-        StringAssert.Contains(factory, "sdlc series run --solution", "The series' process is started by the pinned binary, with the skills beside it.");
+        StringAssert.Contains(factory, "sdlc series run \"$SDLC_SERIES\"", "The series' process is started by the pinned binary, with the skills beside it.");
         StringAssert.Contains(factory, "sdlc claude -p 'Create the file .sdlc/approval.md", "The hooks proved are the pinned release's.");
 
         string[] bare = [.. factory.Split('\n')
@@ -294,7 +294,7 @@ public sealed class FactoryPipelineTests
 
         int check = pipeline.IndexOf("*[!0-9]*) echo", StringComparison.Ordinal);
         int start = pipeline.IndexOf("series=\"$(sdlc series start --buffer \"$BUFFER\")\" || exit 1", StringComparison.Ordinal);
-        int run = pipeline.IndexOf("sdlc series run --solution \"$series\"", StringComparison.Ordinal);
+        int run = pipeline.IndexOf("sdlc series run \"$SDLC_SERIES\" --until \"$UNTIL\"", StringComparison.Ordinal);
 
         Assert.IsTrue(check > 0 && start > check && run > start, "The number is checked, then the series starts, then it runs.");
         StringAssert.Contains(pipeline, "BUFFER: ${{ ", "It arrives through the environment, never pasted into the script.");
@@ -302,7 +302,7 @@ public sealed class FactoryPipelineTests
         Assert.IsFalse(pipeline.Contains("--waves", StringComparison.Ordinal), "A series has no number of waves to ask for.");
         Assert.IsFalse(pipeline.Contains("/sdlc:build", StringComparison.Ordinal), "No cycle is built outside a series.");
         Assert.IsFalse(pipeline.Contains("CYCLE", StringComparison.Ordinal), "There is no one cycle to ask for any more.");
-        Assert.IsFalse(pipeline.Contains("series run --solution \"$series\" --permission-mode", StringComparison.Ordinal), "The series' process keeps its permission checks.");
+        Assert.IsFalse(pipeline.Contains("--until \"$UNTIL\" --permission-mode", StringComparison.Ordinal), "The series' process keeps its permission checks.");
     }
 
     [TestMethod]
@@ -587,6 +587,59 @@ public sealed class FactoryPipelineTests
         CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.GitHub)), FactoryPipeline.Text(Platform.GitHub, "development"));
         StartFactory.Response github = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(TimeLimit: 1440))).Value;
         Assert.AreEqual("gh workflow run sdlc-factory.yml --ref development -f buffer=2 -f timeout=1440", github.Line);
+    }
+
+    [TestMethod]
+    public async Task Starting_the_factory_for_a_series_passes_it_and_refuses_what_is_not_a_series_id()
+    {
+        // D-252: a paused series is continued by naming it, when a rerun of the run that started it is not to hand.
+        using var workspace = CycleWorkspace.Create();
+        CycleWorkspace.WriteRaw(SolutionDocument.PathIn(workspace.Root), "---\norigin: adopted\nplatform: azure-devops\nintegration_branch: integration\n---\n");
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.AzureDevOps)), FactoryPipeline.Text(Platform.AzureDevOps, "integration"));
+        using var gate = Gate.For(workspace.Root);
+
+        StartFactory.Response azure = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(Series: "20261215_2245_13"))).Value;
+        Assert.AreEqual("az pipelines run --name sdlc-factory --branch integration --parameters buffer=2 series=20261215_2245_13", azure.Line);
+
+        Result<StartFactory.Response> refused = await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(Series: "last-night"));
+        Assert.IsTrue(refused.IsFailed);
+        StringAssert.Contains(refused.Errors[0].Message, "named by its id");
+
+        CycleWorkspace.WriteRaw(SolutionDocument.PathIn(workspace.Root), "---\norigin: adopted\nplatform: github\n---\n");
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.GitHub)), FactoryPipeline.Text(Platform.GitHub, "development"));
+        StartFactory.Response github = (await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(Series: "20261215_2245_13"))).Value;
+        Assert.AreEqual("gh workflow run sdlc-factory.yml --ref development -f buffer=2 -f series=20261215_2245_13", github.Line);
+
+        // A pipeline written before a run could continue a series takes no such input: the binary says what to do.
+        string older = string.Join(Environment.NewLine, FactoryPipeline.Text(Platform.GitHub, "development").Split(Environment.NewLine).Where(line => !line.Contains("series", StringComparison.OrdinalIgnoreCase)));
+        CycleWorkspace.WriteRaw(Path.Combine(workspace.Root, FactoryPipeline.PathOf(Platform.GitHub)), older);
+        Result<StartFactory.Response> unwritten = await gate.Send<StartFactory.Query, StartFactory.Response>(new StartFactory.Query(Series: "20261215_2245_13"));
+        Assert.IsTrue(unwritten.IsFailed);
+        StringAssert.Contains(unwritten.Errors[0].Message, "'sdlc series run 20261215_2245_13'");
+    }
+
+    [TestMethod]
+    [DataRow(Platform.AzureDevOps, "az pipelines runs tag list --run-id \"$BUILD_BUILDID\"", "##vso[build.addbuildtag]sdlc-series-$SERIES", "  - name: series", "##vso[task.setvariable variable=SDLC_STARTED]")]
+    [DataRow(Platform.GitHub, "gh run download \"$GITHUB_RUN_ID\" -n sdlc-series", "          name: sdlc-series", "      series:", "SDLC_STARTED=$(date -u +%s)")]
+    public void A_rerun_continues_the_series_its_run_started_and_the_series_is_told_when_the_job_ends(Platform platform, string recalled, string remembered, string asked, string clock)
+    {
+        // D-252: the run, not the series, remembers which series it carries -- a tag on Azure DevOps, an artifact on
+        // GitHub -- so a rerun continues it; and the series is told when the job's time limit ends it, so it pauses first.
+        string pipeline = FactoryPipeline.Text(platform, "development").ReplaceLineEndings("\n");
+
+        int started = pipeline.IndexOf(clock, StringComparison.Ordinal);
+        int checkout = pipeline.IndexOf("checkout", StringComparison.Ordinal);
+        int asking = pipeline.IndexOf("SERIES=\"$(printf '%s' \"${SERIES:-}\"", StringComparison.Ordinal);
+        int recalling = pipeline.IndexOf(recalled, StringComparison.Ordinal);
+        int start = pipeline.IndexOf("series=\"$(sdlc series start", StringComparison.Ordinal);
+        int run = pipeline.IndexOf("sdlc series run \"$SDLC_SERIES\" --until \"$UNTIL\"", StringComparison.Ordinal);
+
+        Assert.IsTrue(started > 0 && started < checkout, "The attempt's start is recorded first.");
+        Assert.IsTrue(asking > 0 && recalling > asking && start > recalling && run > start, "The series asked for, else the run's own, else a new one; then it runs.");
+        StringAssert.Contains(pipeline, remembered, "The run remembers the series it carries before anything is built.");
+        StringAssert.Contains(pipeline, asked + "\n", "A person may name a series to continue.");
+        StringAssert.Contains(pipeline, "TIME_LIMIT * 60", "The series is told when the job's limit ends it.");
+        Assert.IsFalse(pipeline.Contains("--solution", StringComparison.Ordinal), "The series opens its own worktree, from the remote when the agent never had it.");
     }
 
     [TestMethod]
