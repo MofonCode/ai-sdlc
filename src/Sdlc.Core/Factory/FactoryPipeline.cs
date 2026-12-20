@@ -31,6 +31,14 @@ public static class FactoryPipeline
     /// <summary>The longest time limit a run takes, in minutes: two days, a weekend's run and no more (D-241).</summary>
     public const int MaximumTimeLimit = 2880;
 
+    /// <summary>
+    /// The model the factory's builds and planning steps run (D-251), handed to the binary in
+    /// <see cref="Cycles.BuildRun.ModelVariable"/> so a run never depends on which model its credential defaults to. Its
+    /// readers are not named it: they run the default, because a reader's whole round is one turn and they are most of
+    /// what a run spends.
+    /// </summary>
+    private const string Model = "opus";
+
     /// <summary>Where the factory's pipeline lives in a solution.</summary>
     /// <param name="platform">The platform.</param>
     /// <returns>The path, relative to the root.</returns>
@@ -304,6 +312,8 @@ public static class FactoryPipeline
         yield return indent + "case \"$BUFFER\" in ''|*[!0-9]*) echo \"buffer is a whole number of cycles, 1 or more: '$BUFFER' is not.\"; exit 1 ;; esac";
         yield return indent + "# The logs an earlier run left on an agent that is kept: the artifact carries this run's alone.";
         yield return indent + "rm -rf .sdlc/logs";
+        yield return indent + "# The model the run's builds and planning steps use, rather than whichever the credential defaults to (D-251).";
+        yield return indent + "export " + Cycles.BuildRun.ModelVariable + "=" + Model;
         yield return indent + "series=\"$(sdlc series start --buffer \"$BUFFER\")\" || exit 1";
         yield return indent + "sdlc series run --solution \"$series\"";
     }
@@ -346,6 +356,7 @@ public static class FactoryPipeline
     /// and the shell, not the agent, reading what that one answered.</para>
     /// <para><strong>Every <c>claude -p</c> reads its standard input from nothing.</strong> Otherwise it waits
     /// three seconds for a prompt on standard input and warns, on every call.</para>
+
     /// </remarks>
     private static IEnumerable<string> Credential(string indent, bool check)
     {

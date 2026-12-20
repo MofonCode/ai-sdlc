@@ -109,7 +109,7 @@ One governed change, from why it exists to a pull request.
 | **cycle branch** | `cycle/<id>`. The turn-end hook and the chain check both read the cycle out of it, so a branch named anything else is not a cycle to either | git |
 | **cycle index** | how the binary finds every cycle a solution holds | — |
 | **stage** | one step a skill performs on a cycle: intent, spec, plan, build, verify, pr |
-| **the steps** | what a person does, as against the stages a skill runs: begin an intent, take it to plan, approve, *build it*, review the pull request. *Build it* runs implement, verify, remediate and pr in a process of its own; steering is a sentence at plan review, not a step (D-182) | [`cheat-sheet.md`](cheat-sheet.md) |
+| **the steps** | what a person does, as against the stages a skill runs: begin an intent, take it to plan, approve, *build it*, review the pull request. *Build it* runs implement, verify, interrogate, remediate and pr in a process of its own; steering is a sentence at plan review, not a step (D-182) | [`cheat-sheet.md`](cheat-sheet.md) |
 | **artifact** | one of the four governed documents. Each is challenged against the rules before it advances | `<kind>.md` |
 | **abandonment** | the record that stops a cycle for good, with a reason. Terminal. **A person's file**. One beside a series' record stops every cycle that exists only in the series; an approved cycle already on the integration branch stays as it stands, to be built again | `abandoned.md` |
 | **atomic cycle** | a cycle that can be built, verified and merged against the integration branch as it stands, without any other open cycle. The one rule a slicing is held to; there is no floor on how small (D-125) | — |
@@ -357,7 +357,7 @@ never decides a gate.
 | `interrogate` | judges one artifact against the rules, in a fresh process. Never edits |
 | `refine` | applies a round's findings to that artifact. Never judges |
 | `steer` | writes a mid-cycle correction, or suggestions taken in or declined, into the chain, editing rather than regenerating; `to-plan` runs it and checks again |
-| `build` | a playbook: carries an approved cycle — or every one — to its pull request. `sdlc build` admits the plan and starts it again in a process of its own, which runs `implement`, `verify`, `remediate` while it converges, and `pr`, and hands back the report (D-178, D-187) |
+| `build` | a playbook: carries an approved cycle — or every one — to its pull request. `sdlc build` admits the plan and starts it again in a process of its own, which runs `implement`, `verify`, `interrogate` on the verdict, `remediate` while it converges, and `pr`, and hands back the report (D-178, D-187) |
 | `implement` | changes code and tests to do what it is handed — the plan, a verification's findings, a person's instruction — records deviations and choices, and records the evidence. Never verifies |
 | `verify` | adjudicates a build against its spec from the recorded evidence alone, in a fresh process |
 | `remediate` | a playbook, *fix it*: a blocked verification, an escalation with a person's instruction, a change they ask for at the pull request, or a pull request that conflicts — runs `resolve-conflict` first on a conflict, then `implement` and `verify` while it converges, and `pr` updates the same pull request |

@@ -1,6 +1,6 @@
 ---
 name: remediate
-description: Fix it -- take a blocked verification, an escalated cycle with a person's instruction, a change a person asks of a built cycle, or a pull request that conflicts with the integration branch, and go round implement and verify while each pass converges, deviating within limits before it escalates, then update the pull request and report. A playbook: resolve-conflict brings the integration branch in, implement changes the code, verify judges it, pr updates the pull request. Use after verify recorded a blocked outcome, when a person says what to do with an escalated cycle, when a person reviewing the pull request says what to change, or when that pull request conflicts or went red after another merge.
+description: Fix it -- take a blocked verification, an escalated cycle with a person's instruction, a change a person asks of a built cycle, or a pull request that conflicts with the integration branch, and go round implement and verify while each pass converges, deviating within limits before it escalates, then update the pull request and report. A playbook: resolve-conflict brings the integration branch in, implement changes the code, verify judges it, interrogate challenges the verdict, pr updates the pull request. Use after verify recorded a blocked outcome, when a person says what to do with an escalated cycle, when a person reviewing the pull request says what to change, or when that pull request conflicts or went red after another merge.
 compatibility: Requires the sdlc binary on PATH, from the MofonCode.Sdlc.Cli dotnet tool, and a git repository. Every command here is that binary, so without it the first step fails.
 argument-hint: "[<cycle id>]"
 allowed-tools: Bash(sdlc *), Bash(git *), Bash(dotnet *), Bash(gh *), Bash(az *), Read, Write, Edit, Glob, Grep
@@ -59,7 +59,11 @@ instruction that would is a reopen or a successor, and you say so rather than ac
    `--retire-pass`. On a conflict, the first pass is **`resolve-conflict`** instead, and later passes are
    `implement` with the findings.
 2. **`verify`**, in a fresh process that never saw the change. **You run the loop; you never write the verdict**
-   (D-159): you do not adjudicate, edit `verify.md`, or argue a Not met back to Met.
+   (D-159): you do not adjudicate, edit `verify.md`, or argue a Not met back to Met. When it passed,
+   **`interrogate`** the verdict with the directory `verify` named as its `--dir`, and while that round leaves a
+   blocking finding open that does not start `diff.`, **`verify`** again and **`interrogate`** again (D-251). A
+   verdict that turns `blocked` is not interrogated (D-165).
+   Commit after every step, so a run reads on the branch what you read here.
 3. **Read where the loop stands:**
 
 ```

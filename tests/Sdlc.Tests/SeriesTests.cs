@@ -524,6 +524,28 @@ public sealed class SeriesTests
     }
 
     [TestMethod]
+    public async Task An_intent_the_series_open_wave_planned_keeps_its_inferred_marks_before_the_wave_closes()
+    {
+        // A wave's items reach the series' record only when it closes, so while it ran its own cycles were refused their
+        // marks, in the chain and on the status panel a planning step reads (D-251).
+        const string Wave = "20261215_2336_37";
+        using var workspace = CycleWorkspace.Create(First);
+        workspace.WriteArtifact(ArtifactKind.Intent, "The totals reach finance by noon. (inferred)");
+        string text = await File.ReadAllTextAsync(workspace.Cycle.PathOf(ArtifactKind.Intent));
+        CycleWorkspace.WriteRaw(workspace.Cycle.PathOf(ArtifactKind.Intent), text.Replace("type: feature addition", "type: feature addition\nlead: successor:totals", StringComparison.Ordinal));
+        Record(workspace, SeriesRecord.Start(Run, _now, ApprovalRequirement.None).WithWave(_now, Wave));
+
+        Assert.IsFalse(workspace.Cycle.InSeries, "No wave has said it carries the cycle yet.");
+
+        await (WaveRecord.Start(Wave) with { Items = [new SeriesItem(SeriesItemKind.Successor, "totals", First)] }).Write(workspace.Root, CancellationToken.None);
+
+        Assert.IsTrue(workspace.Cycle.InSeries);
+        VerifyChain.ChainCheck shape = Shape(await Chain(workspace));
+        Assert.IsTrue(shape.Passed, shape.Detail);
+        Assert.IsFalse(new Cycle(Parse(Second), workspace.Root).InSeries, "Another cycle in the same working copy is still held to it.");
+    }
+
+    [TestMethod]
     public async Task A_successor_whose_predecessor_passed_only_on_the_run_branch_is_ready_there_or_onto_it_and_nowhere_else()
     {
         using CycleWorkspace workspace = Solution();

@@ -63,8 +63,8 @@ It refuses an answer that is not a verify document — prose around it, a refusa
 Not met does not say whether the evidence contradicts the criterion or only does not prove it, or whose `## Open`
 holds an entry that bounds no criterion it met (D-222). Run `sdlc round
 run` again; do not repair it yourself, because the repair is this session writing the verdict after
-all. Then `sdlc status <id>` checks its shape. Interrogate the verdict with the same directory as
-`--dir`, so the round's collect counts what the adjudicator cost as that round's.
+all. Then `sdlc status <id>` checks its shape. **Name that directory in your hand-back**: the round on the
+verdict uses it as its `--dir`, so the round's collect counts what the adjudicator cost as that round's.
 
 ## Check the citations, and report what it says
 
@@ -80,50 +80,40 @@ backticked name may be a type or a log line, and whether a claim rests on its ev
 reader's to judge. Show what it prints verbatim before the round, so the person sees it beside what the
 round finds.
 
-## Then run the loop, and stop
+## The round on the verdict is not this skill's
+
+**This skill writes the verdict and nothing else.** The round that judges it is `interrogate`'s, like any other
+artifact's — `CON_22` applies to it, and the rounds it accumulates are what counts remediation passes — and the
+playbook that ran this runs it: `build` or `remediate` (D-251). Do not interrogate the verdict here.
+
+**Run again while a round on the verdict has a blocking finding open, each is answered by a new adjudication, not by an edit.**
+Changing a verdict is adjudicating, so it happens where adjudicating happens: a fresh adjudicator from a prompt
+written anew, which the same two commands above start. The binary hands it the verdict before it — the current
+`verify.md`, or, once a new run has been recorded and that file removed, the last one committed — with any blockers
+still open, and asks it to **rewrite in place** (D-130): copy every entry as it stands unless a finding names its
+criterion, its test no longer passed, or the lines it quotes are gone from `diff.patch`, and answer each finding from
+the evidence — standing by a claim and citing why is an answer, as is changing it. A verdict rewritten whole each
+pass brings new sentences for every round to object to; one rewritten in place converges. Record what it returns, as
+above. A finding whose id starts `diff.` is about the code, so no adjudication answers it: its route is remediate
+(D-139). Do not run `refine` on a verify document: a criterion moved from Not met to Met by this session's argument
+is the self-grading this skill exists to prevent, however good the argument.
+
+**This stage never records a deviation or a choice, and never accepts one**: it verifies, and the person accepts at
+the pull request (D-181).
+
+## Hand back
 
 **Name every finding, deviation, criterion and rule by what it says, with its id trailing at most.** The
 person has not read the round: *"the die has no label (S_04)"*, never *"S_04"* alone. A list of ids is
 how one person ended up asking "what is dev 1 - 5?".
-
-Interrogate the verify document like any other artifact — `CON_22` applies to it, and the rounds it
-accumulates are also what counts remediation passes.
-
-**The verify round has one reader no other round has: the diff reader** (D-139). `sdlc round prompt
---list` names it beside the rules reader and the perspectives, and `sdlc round run` starts it like them. The perspectives
-read the cycle's first verify round only; a later one is the rules and diff readers' (D-164). It reads the
-change itself — not the verdict — against the intent, the plan and the decisions, and holds it to `CON_25`
-(nothing the plan did not describe) and `CON_27` (nothing a decision set aside without a declared
-departure). **Its findings are about the code, so no adjudication answers them**: their ids start
-`diff.`, and the route is `/sdlc:remediate`, which `sdlc status` names. A departure the work genuinely
-needs is a deviation remediate records; the report shows it, and the merge accepts it.
-
-**Every reader is handed the cycle's deviations** (D-156): where the build could not follow the approved text,
-with whether each is in force, and every **choice** it recorded where the approved text was silent (D-180).
-They judge against the documents as deviated, and hold a choice to the decisions and the plan's purpose like the
-rest of the change. **This stage never records a deviation or a choice, and never accepts one**: it verifies,
-and the person accepts at the pull request (D-181).
-
-**Every other blocking finding in the round is answered by a new adjudication, not by an edit.** Changing a verdict
-is adjudicating, so it happens where adjudicating happens: a fresh adjudicator from a prompt written anew,
-which `sdlc round run` starts. The binary hands it the verdict before it — the current `verify.md`, or, once a new run has been
-recorded and that file removed, the last one committed — with any blockers still open, and asks it to
-**rewrite in place** (D-130): copy every entry as it stands unless a finding names its criterion, its test
-no longer passed, or the lines it quotes are gone from `diff.patch`, and answer each finding from the
-evidence — standing by a claim and citing why is an answer, as is changing it. A verdict rewritten whole
-each pass brings new sentences for every round to object to; one rewritten in place converges. Record what it returns, as above.
-**When the new verdict reads `blocked`, do not interrogate it**: on the evidence the last round judged, the
-outcome sends the cycle to remediate whatever a round says, and `sdlc round prompt` refuses it, naming
-`/sdlc:remediate` (D-165). Hand back as on any blocked outcome. Do not run `refine` on a verify document: a
-criterion moved from Not met to Met by this session's argument is the self-grading this skill exists to
-prevent, however good the argument.
 
 ```
 sdlc status <id>
 sdlc pr-ready <id>
 ```
 
-Show both verbatim. Then **at most two lines of your own**, and only the outcome in your own words.
+Show both verbatim, and the directory the adjudicator ran in. Then **at most two lines of your own**, and only the
+outcome in your own words.
 On `blocked`, add each criterion `verify.md` marks Not met, by its number, whether it is contradicted or
 unproven, and the first sentence of its reason, quoted: they are why the outcome is blocked, the panel lists findings rather than criteria, and a
 person told only "blocked" goes looking for them. Then stop.
@@ -134,13 +124,13 @@ round, and a reader who disagrees with one cannot tell which one the chain carri
 
 Run on its own — a person asked for a verification outside *build it* — the hand-back keeps to the five steps:
 
-- **Passed?** Show `sdlc report <id>` — the deviations, the choices and the concerns. The pull request is the
-  next step, where merging accepts them (D-181): *build it* opens it when it ran the build, and `/sdlc:pr`
-  opens one by hand.
+- **Passed?** Show `sdlc report <id>` — the deviations, the choices and the concerns. The round on the verdict is
+  next, `/sdlc:interrogate <id> verify` with the directory above, and then the pull request, where merging accepts
+  them (D-181): *build it* runs both when it ran the build, and `/sdlc:pr` opens one by hand.
 - **Blocked?** The cycle goes round again: close with one plain offer — `/sdlc:remediate`, which works until
   it passes or needs a person. Do not start remediating on your own; it is remediate that loops, never this
   stage.
 
 **Run by the `build` or `remediate` playbook, this is the same stage with the same fresh adjudicator**, and the
-hand-back is theirs to give: inside the build's own process the `build` playbook reads the outcome and opens the
-pull request or remediates (D-178); inside remediate's loop, the loop reads the outcome and decides whether to go on.
+hand-back is theirs to give: the playbook interrogates a verdict that passed, and reads the outcome to open the pull
+request or remediate (D-178, D-251); inside remediate's loop, the loop reads the outcome and decides whether to go on.

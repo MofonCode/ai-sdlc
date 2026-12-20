@@ -1836,7 +1836,8 @@ schedule** (D-143), with the number of waves it may run as its one input, `waves
 one run at a time holds a lock, and the job's timeout is the spend ceiling: a parameter of the run, `timeout`, picked
 when it starts, 30 to 2880 minutes and 360 unless somebody says, never unbounded (D-241). It runs `sdlc series start`, then `sdlc
 series run` in the worktree that printed, which starts the series' process as `sdlc build` starts a build's —
-headless, its tools named, never with permission checks off (D-183, D-202). **What the series may do is the approval
+headless, its tools named, never with permission checks off (D-183, D-202), and its builds and planning steps run the
+model its pipeline names, never the credential's default, while its readers run the default (D-251). **What the series may do is the approval
 setting's** (D-137): under `approval: required` it builds only approved cycles, in wave order, which is the factory
 as it was; under `approval: none` it also plans the ready successors, since nobody reads plans before code there.
 Cycles and waves are a person's slower, more controlled ways to run. Operate is a command a person runs.
@@ -1902,7 +1903,11 @@ changed after the last merge but what a merge of the integration branch brought.
 no cycle covers gets that work written as a successor that `blocks:` it, and is parked on it -- a test that comes and
 goes is one case of this, checked against the evidence first -- one new blocker per cycle, then a person. Either way
 **the wave closes**: it starts nothing more, finishes what is running, and **releases** what it never started, so the
-blocker gets a wave of its own straight away. A cycle that cannot be saved is **taken out** -- its verification stayed
+blocker gets a wave of its own straight away. **The binary carries a build to its outcome** (D-251): when a build's
+process ends, the cycle's records it left are committed, and while the cycle has a step still to take -- evidence and
+no verdict, or a blocked verdict remediation has not escalated -- the build is started again at that step, until a
+process changes nothing; a planning step that ended with an intent and no plan is started again on that cycle, the
+same way. A cycle that cannot be saved is **taken out** -- its verification stayed
 blocked, its build stopped before a verdict, its merge conflicted, or the suite failed on the result -- never merged,
 its branch pushed; it is not abandoned, and a person starts a wave from it later. **A take-out says why and what to
 answer** (D-249): the binary's sentence says how it stopped, and the judge, which read what the build handed back, notes
@@ -2609,7 +2614,7 @@ playbook's steps and its row agree both ways, that a single skill runs nothing, 
 | `steer` | single | writes a correction into the chain from an existing intent, editing each document it reaches; `to-plan` runs it and checks again from the highest document edited — §3.2, D-186 |
 | `interrogate` | single | judges one artifact against the constraints in force; writes a round; never edits |
 | `refine` | single | applies an artifact's findings to that artifact |
-| `build` | playbook | *build it*: in a person's session, checks the gate, runs `sdlc build [<id>]` and hands back what it prints. Unattended — its own process — for the cycle named or every queued one: `implement`, `verify`, `remediate` while it converges, the pull request, the report. With `--run`, on a wave's or a series' branch, every cycle the branch carries, one after another into it, a cycle that stays blocked holding back only those that depend on it, then one pull request for the run unless `--no-pr` — D-178, D-187 |
+| `build` | playbook | *build it*: in a person's session, checks the gate, runs `sdlc build [<id>]` and hands back what it prints. Unattended — its own process — for the cycle named or every queued one: `implement`, `verify`, `interrogate` on the verdict, `remediate` while it converges, the pull request, the report. With `--run`, on a wave's or a series' branch, every cycle the branch carries, one after another into it, a cycle that stays blocked holding back only those that depend on it, then one pull request for the run unless `--no-pr` — D-178, D-187 |
 | `implement` | single | changes code and tests to do what it is handed — the plan, a verification's findings, or a person's instruction; records deviations and choices; builds, tests, commits, records the evidence — D-187 |
 | `verify` | single | adjudicates the build against the spec from evidence alone |
 | `remediate` | playbook | *fix it*: a blocked verdict, an escalation with the person's instruction, a passed cycle with a change they asked for, or a pull request that conflicts — `resolve-conflict` first on a conflict, then `implement`, `verify`, again while it converges, within D-179's limits, then the pull request updated and the report — D-159, D-179, D-181, D-185, D-186 |
@@ -7890,6 +7895,57 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
+### D-251 — The binary carries a cycle's build and its planning to their outcome, and the factory names its model
+
+**Governs:** §10.5, §10.6
+
+**Extends D-249**, which told a build that never reached a verdict apart from one that failed it, and **D-233**, whose
+build starts at the step `sdlc status` names.
+
+**Decision.** When a build's own process for one cycle ends cleanly, the binary commits what it left uncommitted in the
+cycle's own folder -- its verdict, rounds and records, never code -- and reads where the cycle stands. While it has a
+step still to take, the binary starts the build again in the same worktree, and the playbook starts at that step:
+evidence whose `head.sha` carries the code the branch has now (nothing outside `.sdlc/` changed since) and no verdict
+goes to verify; a `blocked` verdict with findings standing that remediation has not escalated goes to remediate. It
+stops when the cycle has an outcome -- passed, escalated, or blocked with nothing for remediation to work -- or when a
+process ends with the branch where it was before it started. A process that failed, timed out or hit host trouble is
+not started again here. **A wave's planning step is carried the same way**: one that ends with the cycle it opened
+holding an intent and no plan, not parked, is started again on that cycle, which `to-plan` takes up from where its
+documents stand, until a process moves nothing. **The round on a verdict is the playbook's**: `build` and `remediate`
+run `interrogate` on a verdict that passed, and `verify` again while that round leaves a blocker the verdict can
+answer, so `verify` writes the verdict and nothing else, and a build's process is allowed `interrogate`. **A cycle the
+series' open wave carries is one the series lists**, read from that wave's own record until the wave closes and its
+items reach the series', so its intent's `(inferred)` marks stand mid-wave as they do after. And the factory's
+pipeline names the model its builds and planning steps run -- Opus -- in `SDLC_AGENT_MODEL`, which the binary passes as
+`--model` to those processes alone; readers run the host's default.
+
+**Why.** Two real factory runs took out every build they started: eleven in the latest, none merged. Each that
+recorded green evidence -- 607 to 634 tests, none failed, coverage over its floor -- ended in the same minute without
+verifying, its `implement` hand-back taken for the end of the run. One of them started again by hand on the factory's
+own image, at verify, adjudicated, found the verdict blocked, and ended there too: `remediate` never started, and
+`verify.md` was left uncommitted, so the wave, which reads the verdict from the branch, would have taken it out as
+never verified. Each skill ends by handing back, and a headless process read each hand-back as the end of the build.
+Four of the same run's six planning steps ended the same way, at the intent's hand-back, and were read as waiting for a
+person. The same build, run again under Opus, went the whole way -- and was refused `interrogate`, which `verify` told it
+to run on the verdict and no playbook it ran was allowed, and its intent's `(inferred)` marks were refused because the
+open wave's cycles reached the series' record only when the wave closed. A step the playbook already names should not
+depend on which model reads it, so the binary starts the step; and the factory should not depend on a credential's
+default either. The stronger model is spent where the hand-backs are, not on readers, whose rounds are one turn each
+and most of what a run spends.
+
+**Rejected.** *The binary running verify itself*: the verdict's round, its remediation and the pull request are the
+playbook's, and a second path to them would drift from the first. *Starting it again once, only before a verdict*: the
+first draft of this decision, and the run started again by hand stopped at the very next hand-back. *A cap on
+restarts*: remediation's end is its own predicate on progress (D-66, D-179), and a count here would be the ceiling D-66
+refused; a process that moves nothing is what ends it. *The turn-end hook refusing the end of a build with no outcome*:
+the host lets a refused turn end at the second stop, so it carries a build one step at most, and it is one host's.
+*Only pinning the model*: it rests on a cause inferred from two runs, and the next model's default may stop somewhere
+else. *The model in the agent's settings*: the first draft; every reader would run it too. *A model parameter on the
+run*: one more thing to pick each time, for a choice nobody has asked to make. *`verify` spelling out the round's
+commands itself*: it would do a second job, judging its own verdict's document, which D-186 splits off. *Allowing
+`interrogate` to a build without a playbook running it*: the allow list follows what the playbooks run, and a skill
+told to run another is the shape D-186 refuses.
+
 ### D-250 — A series takes what earlier runs left out once a person changed it, and never spends a wave on one waiting for answers
 
 **Governs:** §10.6
@@ -9568,7 +9624,7 @@ printed rather than written, and was not governed until a person merged it into 
 
 **Decision.** `sdlc build` starts its process allowed three sets of tools, and nothing more.
 
-1. **The skills the build playbook reaches**, itself or through `remediate`: `implement`, `verify`, `remediate`,
+1. **The skills the build playbook reaches**, itself or through `remediate`: `implement`, `verify`, `interrogate`, `remediate`,
    `pr` and `resolve-conflict`. The suite holds that list to the skills table, transitively, so a skill a playbook
    starts running cannot be left off it.
 2. **What every build needs**: `sdlc`, `git`, `dotnet`, `gh`, `az`, and the file tools.
@@ -10067,7 +10123,7 @@ one stage the binary runs rather than answers.
 
 | Say | Name | Kind | Does |
 |---|---|---|---|
-| *build it* | `/sdlc:build [<id>] [--unattended]` | playbook | in a person's session: checks the gate, runs `sdlc build [<id>]`, hands back what it prints. Unattended — its own process, and the factory — for the cycle named, or every queued cycle: `implement`, `verify`, `remediate` while it converges, the pull request, the report |
+| *build it* | `/sdlc:build [<id>] [--unattended]` | playbook | in a person's session: checks the gate, runs `sdlc build [<id>]`, hands back what it prints. Unattended — its own process, and the factory — for the cycle named, or every queued cycle: `implement`, `verify`, `interrogate` on the verdict, `remediate` while it converges, the pull request, the report |
 | — | `sdlc build [<id>]` | command | commits the placed approval, admits, opens the build's worktree, and starts `/sdlc:build <id> --unattended` there with its tools named. With no id, every queued cycle in one process started from the checkout, each in a worktree of its own; a plan only in a sandbox is queued only when named |
 | — | `/sdlc:implement` | single | changes code and tests to do what it is handed — the plan, a verification's findings, or a person's instruction; records deviations and choices; builds, tests, commits, records the evidence |
 | *fix it* | `/sdlc:remediate` | playbook | the name kept: a blocked verdict, an escalation with the person's instruction, or a passed cycle with a change asked for — `implement`, `verify`, again while it converges, the pull request updated, the report |

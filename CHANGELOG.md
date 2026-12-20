@@ -33,6 +33,25 @@ commit on its plan branch. `series.json` may name an item `steered`, which an ol
 **Fixed since.** `sdlc factory run` said `az` was not on the PATH on a Windows machine that had the Azure CLI, which
 installs as `az.cmd`. It now looks for the CLI as the shell does, as every other command that starts one already did.
 
+**A build that stops part way is carried on to its outcome** (D-251). In two real factory runs every build that
+recorded green evidence ended in the same minute, with no verification, and was taken out: eleven builds, none
+merged. Started again by hand, one verified, found the verdict blocked, and ended there too, before remediating and
+with its verdict uncommitted. Now, when a build's process ends, the binary commits the cycle's records it left, and
+while the cycle has a step still to take -- evidence and no verdict, or a blocked verdict remediation is still working
+-- starts the build again at that step, until a process changes nothing. A wave's planning step that ended after the
+intent, with no plan, is started again on that cycle the same way: four of the same run's six planning stops were
+that. Three more things the same build met once it ran the whole way:
+- **The verdict's round is the build's and remediate's**: they run `interrogate` on a verdict that passed, and a
+  build's process is allowed it. `verify` told it to and no build was allowed it.
+- **A cycle the series' open wave planned keeps its `(inferred)` marks** mid-wave, as it does once the wave closes.
+  The chain and the status panel refused them until then.
+- **The factory names the model its builds and planning steps run**, Opus, rather than whichever the credential
+  defaults to: the builds that stopped ran under the default, and the same build under Opus went the whole way. The
+  readers stay on the default.
+
+**What moving to it asks:** the pipeline is written again by `sdlc factory`, or by the upgrade, to carry the model;
+check that the factory's credential may use Opus.
+
 ## 0.67
 
 **A run's report says what happened to each cycle, and what it needs** (D-249). A real series of 11 waves merged five

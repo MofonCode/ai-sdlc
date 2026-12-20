@@ -224,6 +224,20 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_planning_step_that_ends_after_the_intent_is_started_again_on_its_cycle_and_the_cycle_is_built()
+    {
+        // In a real factory run, four of six planning steps ended at the intent's hand-back, the plan never started (D-251).
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Successors("chart");
+        var processes = new Processes(planAs: First, stopPlanning: true, planOnRestart: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes);
+
+        Assert.IsTrue(processes.Prompts.Any(prompt => prompt.EndsWith("--step plan --item " + First, StringComparison.Ordinal)), "Started again on the cycle it opened: " + string.Join(", ", processes.Prompts));
+        Assert.AreEqual(RunWave.MergedState, ran.Items.Single().State, string.Join("; ", ran.Record.TakenOut.Select(t => t.Cycle + ": " + t.Reason)));
+    }
+
+    [TestMethod]
     public async Task A_cycle_the_wave_could_not_plan_leaves_its_branch_for_a_plan_branch_of_its_own()
     {
         // D-246: a cycle stopped in planning waits for a person. Left on the run's branch it holds the run's pull request
@@ -314,6 +328,78 @@ public sealed class RunMergeTests
         string status = await WaveReport.Render(reread, scratch.Root, CancellationToken.None);
         StringAssert.Contains(status, "  Why: Two spec cases describe behaviour the page does not have.");
         StringAssert.Contains(status, "  A person answers: Drop criterion 1's unrouted-path case, or add a not-found page to the plan?");
+    }
+
+    [TestMethod]
+    public async Task A_build_that_ends_with_its_evidence_current_and_no_verdict_is_started_again_and_merges()
+    {
+        // Every factory build of two real runs that recorded green evidence ended in the same minute and was taken out as
+        // never reaching its verification (D-251).
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Wave(First, Second);
+        var processes = new Processes(blocked: Second, stopAtEvidence: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes, buffer: 1);
+
+        Assert.IsEmpty(ran.Record.TakenOut);
+        Assert.AreEqual(RunWave.MergedState, ran.Items.Single(item => item.Item == Second).State);
+        Assert.AreEqual(2, processes.Prompts.Count(prompt => prompt.StartsWith("/sdlc:build " + Second, StringComparison.Ordinal)), "Started again, and not after it passed.");
+    }
+
+    [TestMethod]
+    public async Task A_verdict_a_build_left_uncommitted_is_committed_and_the_cycle_merges()
+    {
+        // The wave reads the verdict from the branch, and a factory build that verified left verify.md uncommitted (D-251).
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Wave(First, Second);
+        var processes = new Processes(blocked: Second, verdictUncommitted: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes, buffer: 1);
+
+        Assert.IsEmpty(ran.Record.TakenOut);
+        Assert.AreEqual(RunWave.MergedState, ran.Items.Single(item => item.Item == Second).State);
+        Assert.AreEqual(1, processes.Prompts.Count(prompt => prompt.StartsWith("/sdlc:build " + Second, StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task A_build_that_ends_on_a_blocked_verdict_remediation_still_works_is_started_again_and_merges()
+    {
+        // A factory build started again at verify adjudicated, found the verdict blocked, and ended before remediate (D-251).
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Wave(First, Second);
+        var processes = new Processes(blocked: Second, blockedThenPass: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes, buffer: 1);
+
+        Assert.IsEmpty(ran.Record.TakenOut);
+        Assert.AreEqual(RunWave.MergedState, ran.Items.Single(item => item.Item == Second).State);
+        Assert.AreEqual(2, processes.Prompts.Count(prompt => prompt.StartsWith("/sdlc:build " + Second, StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task A_build_started_again_that_changes_nothing_is_not_started_a_third_time()
+    {
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Wave(First, Second);
+        var processes = new Processes(blocked: Second, blockedThenIdle: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes, buffer: 1);
+
+        Assert.AreEqual(Second, ran.Record.TakenOut.Single().Cycle);
+        Assert.AreEqual(2, processes.Prompts.Count(prompt => prompt.StartsWith("/sdlc:build " + Second, StringComparison.Ordinal)), "A process that moved nothing ends the restarts.");
+    }
+
+    [TestMethod]
+    public async Task A_build_that_ends_with_no_evidence_is_not_started_again()
+    {
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Wave(First, Second);
+        var processes = new Processes(blocked: Second, noVerdict: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes, buffer: 1);
+
+        Assert.AreEqual(Second, ran.Record.TakenOut.Single().Cycle);
+        Assert.AreEqual(1, processes.Prompts.Count(prompt => prompt.StartsWith("/sdlc:build " + Second, StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -694,6 +780,10 @@ public sealed class RunMergeTests
 
     private static string Verify(string outcome) => "---\ncycle: x\noutcome: " + outcome + "\n---\n\n## Criteria\n\n1. Met.\n";
 
+    /// <summary>A verify round with one blocking finding standing, as an unmet criterion leaves it.</summary>
+    private static string VerifyRound(string id) =>
+        "{\"cycle\":\"" + id + "\",\"artifact\":\"verify.md\",\"interrogated_at\":\"2026-12-20T05:33:30Z\",\"round\":1,\"findings\":[{\"id\":\"F_01\",\"severity\":\"blocking\",\"disposition\":\"open\",\"cites\":{\"id\":\"CON_06\",\"heading\":\"a criterion is proven\"},\"statement\":\"criterion 2 is not proven.\",\"locus\":\"criterion 2\",\"remedy\":\"assert the position.\"}]}\n";
+
     /// <summary>A results file reporting two tests, passing unless named as failing.</summary>
     private static string Trx(string? failing) => $"""
         <?xml version="1.0" encoding="utf-8"?>
@@ -728,9 +818,10 @@ public sealed class RunMergeTests
     /// cycle on a blocker, as <c>sdlc wave defer</c> would, when told to; planning a successor opens its cycle and writes
     /// its plan, when told which cycle; anything else does nothing.
     /// </summary>
-    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null) : IAgentProcess
+    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null, bool stopAtEvidence = false, bool verdictUncommitted = false, bool blockedThenPass = false, bool blockedThenIdle = false, bool planOnRestart = false) : IAgentProcess
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> prompts = new();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> started = new();
         private int running;
         private int most;
         private int builds;
@@ -776,6 +867,13 @@ public sealed class RunMergeTests
                 return new AgentExit(0, false, null);
             }
 
+            // Started again on the cycle a planning step opened, to-plan writes its plan.
+            if (planOnRestart && planAs is not null && prompt.EndsWith("--step plan --item " + planAs, StringComparison.Ordinal))
+            {
+                Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + planAs + "/plan.md", "# plan\n");
+                return new AgentExit(0, false, null);
+            }
+
             if (!prompt.StartsWith("/sdlc:build ", StringComparison.Ordinal))
             {
                 return new AgentExit(0, false, null);
@@ -791,10 +889,52 @@ public sealed class RunMergeTests
 
                 await Task.Delay(300, cancellationToken);
 
+                int run = id == blocked ? started.AddOrUpdate(id, 1, (_, count) => count + 1) : 1;
+
+                // A build that records its evidence for the code it wrote and ends there, as a factory build did; started
+                // again, it verifies.
+                if (stopAtEvidence && id == blocked && run == 1)
+                {
+                    Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
+                    Scratch.Run(launch.WorkingDirectory, "add -A");
+                    Scratch.Run(launch.WorkingDirectory, "commit -m \"Code " + id + "\"");
+                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/evidence/head.sha", Scratch.Run(launch.WorkingDirectory, "rev-parse HEAD").Trim() + "\n");
+                    Scratch.Run(launch.WorkingDirectory, "add -A");
+                    Scratch.Run(launch.WorkingDirectory, "commit -m \"Evidence " + id + "\"");
+                    return new AgentExit(0, false, null) { Said = "Evidence recorded." };
+                }
+
+                // A build that verifies and ends with its verdict uncommitted, as a factory build did.
+                if (verdictUncommitted && id == blocked)
+                {
+                    Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
+                    Scratch.Run(launch.WorkingDirectory, "add -A");
+                    Scratch.Run(launch.WorkingDirectory, "commit -m \"Code " + id + "\"");
+                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/verify.md", Verify("pass"));
+                    return new AgentExit(0, false, null) { Said = "Verified." };
+                }
+
+                // A build whose verdict is blocked with a finding standing, ending before remediate as a factory build did;
+                // started again, it remediates and passes, or does nothing at all.
+                if ((blockedThenPass || blockedThenIdle) && id == blocked)
+                {
+                    if (run > 1 && blockedThenIdle)
+                    {
+                        return new AgentExit(0, false, null) { Said = "Remediate runs next." };
+                    }
+
+                    Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
+                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/verify.md", Verify(run == 1 ? "blocked" : "pass"));
+                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/findings/verify.r1.json", VerifyRound(id));
+                    Scratch.Run(launch.WorkingDirectory, "add -A");
+                    Scratch.Run(launch.WorkingDirectory, "commit -m \"Verdict " + id + "\"");
+                    return new AgentExit(0, false, null) { Said = "Remediate runs next." };
+                }
+
                 Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
                 if (!(noVerdict && id == blocked))
                 {
-                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/verify.md", Verify(id == blocked ? "blocked" : "pass"));
+                    Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + id + "/verify.md", Verify(id == blocked && !stopAtEvidence ? "blocked" : "pass"));
                 }
 
                 Scratch.Run(launch.WorkingDirectory, "add -A");

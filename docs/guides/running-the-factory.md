@@ -92,7 +92,9 @@ self-hosted one honours it.
 
 The agent signs in with **either** an API key (`ANTHROPIC_API_KEY`) or a subscription token from
 `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`); the API key wins when both are set. What you set up for
-it, once, is `setting-up-the-factory.md`, and the command prints the short version again.
+it, once, is `setting-up-the-factory.md`, and the command prints the short version again. **The run's builds and
+planning steps use Opus**, which the pipeline sets in `SDLC_AGENT_MODEL`, never whichever model the credential defaults to; the readers that judge each document use
+the default (D-251). Check that the credential's plan allows it, and its limits cover a night of it.
 
 **Who reviews is your branch policy, not the framework's.** With no required reviewer on `development`,
 code the factory wrote reaches it read by nobody but whoever clicks merge.

@@ -948,6 +948,32 @@ public static class RunWave
 
                 await RunGit.Commit(place, "Wave " + wave + ": " + label, cancellationToken, Cycle.SdlcDirectoryName).ConfigureAwait(false);
 
+                // A planning process that ended at a skill's hand-back -- the intent written, no plan yet -- is started again
+                // on that cycle, which to-plan takes up from where its documents stand, until a process moves nothing (D-251).
+                for (string? last = before; planning && exit.IsSuccess && exit.Value.Succeeded;)
+                {
+                    string? now = repository.CommitOf(place, "HEAD");
+
+                    if (string.Equals(last, now, StringComparison.Ordinal) || StillToPlan(place, key) is not { } cycle)
+                    {
+                        break;
+                    }
+
+                    last = now;
+                    Result<AgentExit> next = await mediator
+                        .Send<WaveSteps.Launch, AgentExit>(new WaveSteps.Launch(place, WaveSteps.PromptFor(wave, WaveStep.Plan, cycle.ToString()), plugin), cancellationToken)
+                        .ConfigureAwait(false);
+
+                    await RunGit.Commit(place, "Wave " + wave + ": " + label, cancellationToken, Cycle.SdlcDirectoryName).ConfigureAwait(false);
+
+                    if (next.IsFailed)
+                    {
+                        break;
+                    }
+
+                    exit = next;
+                }
+
                 string? failure = exit.IsFailed ? string.Join("; ", exit.Errors.Select(error => error.Message))
                     : !exit.Value.Succeeded ? exit.Value.Problem ?? "it exited " + exit.Value.ExitCode.ToString(CultureInfo.InvariantCulture)
                     : null;
@@ -959,6 +985,28 @@ public static class RunWave
             {
                 await LongProcess.Git(root, cancellationToken, "worktree", "remove", "--force", place).ConfigureAwait(false);
             }
+        }
+
+        /// <summary>
+        /// The cycle a planning step left part way, in its worktree: opened, its intent written, no plan, not parked. A
+        /// successor's is the newest cycle whose intent leads from it; any other item names its cycle.
+        /// </summary>
+        private static CycleId? StillToPlan(string place, string key)
+        {
+            Cycle? cycle = CycleId.TryParse(key, out CycleId? named)
+                ? new Cycle(named.Value, place)
+                : key.StartsWith("successor:", StringComparison.Ordinal)
+                    ? CycleIndex.All(place).LastOrDefault(found => !found.IsAbandoned
+                        && File.Exists(found.PathOf(ArtifactKind.Intent))
+                        && string.Equals(SeriesRecord.LeadOf(File.ReadAllText(found.PathOf(ArtifactKind.Intent)), found.PathOf(ArtifactKind.Intent)), key, StringComparison.Ordinal))
+                    : null;
+
+            return cycle is { Exists: true, IsAbandoned: false }
+                && File.Exists(cycle.PathOf(ArtifactKind.Intent))
+                && !File.Exists(cycle.PathOf(ArtifactKind.Plan))
+                && !File.Exists(Parked.PathOf(cycle))
+                    ? cycle.Id
+                    : null;
         }
 
         /// <summary>Builds one cycle on its own branch, and hands it back to be merged when it passed.</summary>

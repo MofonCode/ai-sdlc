@@ -372,7 +372,7 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, ApprovalReq
                 leadRead = true;
             }
 
-            if (series.Lists(cycle.Id, lead) && (!abandonedOnly || series.Covers(cycle.Id)))
+            if (WithOpenWave(series, cycle.SolutionRoot).Lists(cycle.Id, lead) && (!abandonedOnly || series.Covers(cycle.Id)))
             {
                 return folder;
             }
@@ -380,6 +380,26 @@ public sealed record SeriesRecord(string Id, DateTimeOffset Started, ApprovalReq
 
         return null;
     }
+
+    /// <summary>
+    /// The record with its open wave's items read from that wave's own record, where the series' copy has none yet.
+    /// </summary>
+    /// <remarks>
+    /// A wave's items reach the series' record only when the wave closes, so while it runs a cycle it planned was listed
+    /// nowhere the series looks, and its intent's <c>(inferred)</c> marks were refused as if a person had been asked (D-251).
+    /// </remarks>
+    private static SeriesRecord WithOpenWave(SeriesRecord series, string root) => series with
+    {
+        Waves =
+        [
+            .. series.Waves.Select(wave => wave is { Done: null, Wave: { } open, Items.Count: 0 }
+                && Runs.WaveRecord.PathIn(root, open) is { } path
+                && File.Exists(path)
+                && Runs.WaveRecord.Parse(File.ReadAllText(path), path).ValueOrDefault is { } record
+                    ? wave with { Items = record.Items }
+                    : wave),
+        ],
+    };
 
     /// <summary>The series ids this clone knows of: its own series branches and the remote's, and the folders here.</summary>
     /// <param name="repository">The repository.</param>

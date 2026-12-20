@@ -32,7 +32,7 @@ public static class BuildRun
     /// first step with no report -- which is what every build did while this list was missing (D-202). The suite holds
     /// it to the skills table, so a skill added to either playbook cannot be left off.
     /// </remarks>
-    public static IReadOnlyList<string> Skills { get; } = ["implement", "verify", "remediate", "pr", "resolve-conflict"];
+    public static IReadOnlyList<string> Skills { get; } = ["implement", "verify", "interrogate", "remediate", "pr", "resolve-conflict"];
 
     /// <summary>The tools every build's own process may use.</summary>
     /// <remarks>
@@ -90,6 +90,16 @@ public static class BuildRun
     /// </remarks>
     public static IReadOnlyList<string> OutputFormat { get; } = ["--output-format", "json"];
 
+    /// <summary>
+    /// The environment variable naming the model a build's and a wave step's own process runs, when it is set: the
+    /// factory sets it (D-251). Unset, the host's own default; readers are never named it.
+    /// </summary>
+    public const string ModelVariable = "SDLC_AGENT_MODEL";
+
+    /// <summary>The arguments that name the model <see cref="ModelVariable"/> holds, or none when it is unset.</summary>
+    internal static IReadOnlyList<string> ModelArguments() =>
+        Environment.GetEnvironmentVariable(ModelVariable) is { } model && model.Trim().Length > 0 ? ["--model", model.Trim()] : [];
+
     /// <summary>Registers this operation's handlers.</summary>
     /// <param name="services">The collection to add to.</param>
     /// <returns>The same collection, for chaining.</returns>
@@ -136,7 +146,7 @@ public static class BuildRun
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginDirectory);
 
-        return ["--plugin-dir", pluginDirectory, "-p", PromptFor(id, inRun), .. OutputFormat, "--allowedTools", .. AllowedToolsWith(buildTools ?? [])];
+        return [.. ModelArguments(), "--plugin-dir", pluginDirectory, "-p", PromptFor(id, inRun), .. OutputFormat, "--allowedTools", .. AllowedToolsWith(buildTools ?? [])];
     }
 
     /// <summary>
@@ -548,13 +558,119 @@ public static class BuildRun
         }
     }
 
+    /// <remarks>
+    /// <para><strong>The binary carries a cycle's build to its outcome, not the model</strong> (D-251). The playbook runs
+    /// <c>implement</c>, <c>verify</c> and <c>remediate</c> in one process, and each skill ends by handing back; a
+    /// headless process took a hand-back for the end of the build. In two real factory runs every build that recorded
+    /// green evidence ended in the same minute, and a build started again at verify adjudicated, found the verdict
+    /// blocked, and ended there too, with <c>remediate</c> never started and <c>verify.md</c> never committed.</para>
+    /// <para><strong>So after each process ends cleanly</strong>, the cycle's records it left are committed -- a verdict
+    /// the wave cannot see on the branch is no verdict -- and while the cycle has no outcome the build is started again,
+    /// at the step <c>sdlc status</c> names: evidence for the code the branch has and no verdict goes to verify, a blocked
+    /// verdict remediation has not given up on goes to remediate.</para>
+    /// <para><strong>It stops when a process changes nothing</strong>: the branch where it was before it started. That
+    /// is a measure of progress, not a count; remediation's own rules (D-179) are what end a blocked loop, by
+    /// escalating.</para>
+    /// </remarks>
     private sealed class LaunchHandler(IAgentProcess agents) : IRequestHandler<Launch, AgentExit>
     {
-        public Task<Result<AgentExit>> Handle(Launch request, CancellationToken cancellationToken)
+        public async Task<Result<AgentExit>> Handle(Launch request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
 
-            return Start(agents, request.Worktree, tools => ArgumentsFor(request.Id, request.PluginDirectory, tools, request.InRun), cancellationToken);
+            string? before = request.Id is null ? null : await Head(request.Worktree, cancellationToken).ConfigureAwait(false);
+            Result<AgentExit> last = await Start(agents, request.Worktree, Arguments, cancellationToken).ConfigureAwait(false);
+
+            if (last.IsFailed || request.Id is not { } id)
+            {
+                return last;
+            }
+
+            List<string> refused = [.. last.Value.Refused];
+
+            while (last.Value.Succeeded)
+            {
+                await KeepRecords(request.Worktree, id, cancellationToken).ConfigureAwait(false);
+                string? after = await Head(request.Worktree, cancellationToken).ConfigureAwait(false);
+
+                if (string.Equals(before, after, StringComparison.Ordinal) || !await Unfinished(request.Worktree, id, cancellationToken).ConfigureAwait(false))
+                {
+                    break;
+                }
+
+                before = after;
+                Result<AgentExit> next = await Start(agents, request.Worktree, Arguments, cancellationToken).ConfigureAwait(false);
+
+                if (next.IsFailed)
+                {
+                    break;
+                }
+
+                last = next;
+                refused.AddRange(next.Value.Refused);
+            }
+
+            return Result.Ok(last.Value with { Refused = [.. refused.Distinct(StringComparer.Ordinal)] });
+
+            IReadOnlyList<string> Arguments(IReadOnlyList<string> tools) => ArgumentsFor(request.Id, request.PluginDirectory, tools, request.InRun);
+        }
+
+        private static async Task<string?> Head(string worktree, CancellationToken cancellationToken)
+        {
+            (int code, string said) = await Runs.LongProcess.Git(worktree, cancellationToken, "rev-parse", "HEAD").ConfigureAwait(false);
+            return code == 0 ? said.Trim() : null;
+        }
+
+        /// <summary>Commits what the build left uncommitted in the cycle's own folder: its verdict, rounds and records.</summary>
+        /// <remarks>Only the cycle's folder, and what git ignores stays ignored: code left uncommitted is the build's to answer for.</remarks>
+        private static Task<bool> KeepRecords(string worktree, CycleId id, CancellationToken cancellationToken) =>
+            Runs.RunGit.Commit(worktree, id + ": the records the build left uncommitted", cancellationToken, string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, id.ToString()));
+
+        /// <summary>
+        /// Whether the cycle's build has a step still to take: evidence for the code it has now and no verdict, or a
+        /// blocked verdict with findings standing that remediation has not escalated.
+        /// </summary>
+        private static async Task<bool> Unfinished(string worktree, CycleId id, CancellationToken cancellationToken)
+        {
+            Cycle cycle = new(id, worktree);
+            string verify = cycle.PathOf(ArtifactKind.Verify);
+
+            if (!File.Exists(verify))
+            {
+                return await EvidenceCurrent(worktree, cycle, cancellationToken).ConfigureAwait(false);
+            }
+
+            string text = await File.ReadAllTextAsync(verify, cancellationToken).ConfigureAwait(false);
+
+            if (Frontmatter.Read(text, verify) is not { IsSuccess: true } split
+                || !string.Equals(Frontmatter.Key(split.Value.Yaml, "outcome")?.Trim(), "blocked", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            Result<Findings.RemediationState> state = await Findings.RemediationBudget.Read(cycle, cancellationToken).ConfigureAwait(false);
+            return state.IsSuccess && state.Value.Blocked && !state.Value.Escalated;
+        }
+
+        /// <summary>Whether the build recorded evidence whose <c>head.sha</c> carries the code the branch has now: nothing outside <c>.sdlc/</c> changed since.</summary>
+        private static async Task<bool> EvidenceCurrent(string worktree, Cycle cycle, CancellationToken cancellationToken)
+        {
+            string head = Path.Combine(cycle.EvidenceDirectory, Evidence.RecordEvidence.HeadFileName);
+
+            if (!File.Exists(head))
+            {
+                return false;
+            }
+
+            string recorded = (await File.ReadAllTextAsync(head, cancellationToken).ConfigureAwait(false)).Trim();
+
+            if (recorded.Length == 0)
+            {
+                return false;
+            }
+
+            (int code, _) = await Runs.LongProcess.Git(worktree, cancellationToken, "diff", "--quiet", recorded, "HEAD", "--", ".", ":(exclude)" + Cycle.SdlcDirectoryName).ConfigureAwait(false);
+            return code == 0;
         }
     }
 }

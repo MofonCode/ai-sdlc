@@ -357,7 +357,10 @@ it yourself. **A series gives it one more try** (D-247): its next wave takes the
 carries on its build branch with the series' latest merged in, so a cause mended since — a test the whole wave
 tripped on — no longer holds it. Taken out a second time with a verdict, it stays out. A build stopped before any
 verdict — Docker down, a merge that would not take — spends no try (D-248), and a wave that only took out such builds
-ends the series: mend the cause and run the series again.
+ends the series: mend the cause and run the series again. A build whose process only ended at a step's hand-back —
+evidence recorded and no verdict, or a blocked verdict remediation was still working — is not a stop at all: the
+binary commits what it left in the cycle's folder and starts it again at that step, until a process changes nothing
+(D-251).
 
 **One stop a wave answers itself: work no cycle covers yet** (D-235) — a missing prerequisite, or a test that comes
 and goes (D-232). When a build hands back a cycle for that reason — for the test, one that failed though its change

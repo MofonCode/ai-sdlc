@@ -1,7 +1,9 @@
 using FluentResults;
 using Sdlc.Core.Chain;
+using Sdlc.Core.Cycles;
 using Sdlc.Core.Factory;
 using Sdlc.Core.Init;
+using Sdlc.Core.Runs;
 using Sdlc.Core.Solutions;
 
 namespace Sdlc.Tests;
@@ -77,6 +79,40 @@ public sealed class FactoryPipelineTests
         {
             StringAssert.Contains(claude, "~/.claude/settings.json", "Every step that runs the agent writes the credential where a nested claude reads it.");
             StringAssert.Contains(claude, ".env = ((.env // {}) +", "Merged into the settings, not written over them.");
+            Assert.DoesNotContain(".model", claude, "The settings name no model, so the readers run the default (D-251).");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(Platform.GitHub)]
+    [DataRow(Platform.AzureDevOps)]
+    public void The_run_names_the_model_its_builds_and_planning_steps_use_before_the_series_starts(Platform platform)
+    {
+        string pipeline = FactoryPipeline.Text(platform, "development");
+
+        int named = pipeline.IndexOf("export " + BuildRun.ModelVariable + "=opus", StringComparison.Ordinal);
+        int series = pipeline.IndexOf("sdlc series start", StringComparison.Ordinal);
+
+        Assert.IsTrue(named > 0 && series > named, "The model is in the environment the series' binary starts its processes from (D-251).");
+    }
+
+    [TestMethod]
+    public void A_build_and_a_wave_step_name_the_model_the_run_sets_and_nothing_when_it_sets_none()
+    {
+        string? was = Environment.GetEnvironmentVariable(BuildRun.ModelVariable);
+
+        try
+        {
+            Environment.SetEnvironmentVariable(BuildRun.ModelVariable, null);
+            Assert.DoesNotContain("--model", BuildRun.ArgumentsFor(null, "plugin"));
+
+            Environment.SetEnvironmentVariable(BuildRun.ModelVariable, "opus");
+            CollectionAssert.IsSubsetOf(new[] { "--model", "opus" }, BuildRun.ArgumentsFor(null, "plugin").ToArray());
+            CollectionAssert.IsSubsetOf(new[] { "--model", "opus" }, WaveSteps.ArgumentsFor("/sdlc:wave x", "plugin").ToArray());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(BuildRun.ModelVariable, was);
         }
     }
 
