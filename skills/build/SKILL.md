@@ -1,6 +1,6 @@
 ---
 name: build
-description: Carry approved cycles to their pull requests -- the one named, or every approved cycle when none is -- and report every deviation, choice and concern. In a person's session it asks the gate and runs sdlc build, which starts this playbook again in a process of its own; there, with --unattended, it runs implement, verify, remediate while it converges, and pr for each cycle. With --no-pr, for one cycle of a wave or a series, it stops at the verdict and opens nothing: the binary merges the cycle into the run when it passes. A playbook: it names the skills it runs and does no stage work itself. Use when a person says build it, and as each cycle's build in a wave or a series.
+description: Carry approved cycles to their pull requests -- the one named, or every approved cycle when none is -- and report every deviation, choice and concern. In a person's session it asks the gate and runs sdlc build, which starts this playbook again in a process of its own; there, with --unattended, it runs implement, verify, interrogate on the verdict, remediate while it converges, and pr for each cycle. With --no-pr, for one cycle of a wave or a series, it stops at the verdict and opens nothing: the binary merges the cycle into the run when it passes. A playbook: it names the skills it runs and does no stage work itself. Use when a person says build it, and as each cycle's build in a wave or a series.
 compatibility: Requires the sdlc binary on PATH, from the MofonCode.Sdlc.Cli dotnet tool, and a git repository. Every command here is that binary, so without it the first step fails.
 argument-hint: "[<cycle id>] [--unattended] [--no-pr]"
 allowed-tools: Bash(sdlc *), Bash(git *), Bash(dotnet *), Bash(gh *), Bash(az *), Read, Write, Edit, Glob, Grep
@@ -16,8 +16,8 @@ opened — then one report of everything a person should know before they merge.
 | Run as | Where | Does |
 |---|---|---|
 | `/sdlc:build [<id>]` | a person's session | asks the gate, runs `sdlc build [<id>]`, hands back what it prints — *In a person's session* |
-| `/sdlc:build [<id>] --unattended` | the process `sdlc build` starts | for each cycle: `implement`, `verify`, `remediate` while it converges, `pr`, then the report — *In its own process* |
-| `/sdlc:build <id> --unattended --no-pr` | a process `sdlc wave run` starts, for one cycle of the wave | `implement`, `verify`, `remediate` while it converges, and no pull request — *One cycle of a run* |
+| `/sdlc:build [<id>] --unattended` | the process `sdlc build` starts | for each cycle: `implement`, `verify`, `interrogate`, `remediate` while it converges, `pr`, then the report — *In its own process* |
+| `/sdlc:build <id> --unattended --no-pr` | a process `sdlc wave run` starts, for one cycle of the wave | `implement`, `verify`, `interrogate`, `remediate` while it converges, and no pull request — *One cycle of a run* |
 
 **Given an id, that one cycle; given none, every approved cycle ready to build.** A wave's cycles are built by the
 binary (D-234): `sdlc wave run` on `wave/<id>` -- for a wave a person started or one a series started -- starts this
@@ -201,7 +201,7 @@ Export, into each cycle's worktree before its build runs, `SDLC_RUN_MODE=test` a
 characters, different for every cycle>`. **Per cycle, not per run**: the collision is between two app hosts
 running at once. Whether anything reads them is the solution's AppHost's business (`CONCEPT.md` §10.2).
 
-## 4. For each cycle: implement, verify, remediate, pull request
+## 4. For each cycle: implement, verify, interrogate, remediate, pull request
 
 In the cycle's worktree, each skill as it is written, **starting at the step `sdlc status <id>` names** — evidence
 with no verdict goes straight to verify, a blocked verdict to remediate — and **committing after every step**
@@ -211,9 +211,13 @@ names the next step, that step is yours, now, in this same process (D-251):
 1. **`implement`**, handed the approved plan. It writes the code and tests, records deviations and choices, and
    records the evidence. If the build or tests are red after it, the cycle did not finish.
 2. **`verify`**: the adjudicator in a fresh process that never saw the build, from the evidence alone.
-3. **`remediate`**, when the outcome is `blocked`: it hands `implement` the findings and verifies again, while
-   each pass converges, within D-179's limits — ending `pass` or `escalated`.
-4. **`pr`**, once the cycle has an outcome (below).
+3. **`interrogate`** the verdict, when it passed, with the directory `verify` named as its `--dir` (D-251). While
+   the round leaves a blocking finding open that does not start `diff.`, **`verify`** again — a new adjudication
+   that rewrites the verdict in place — and **`interrogate`** it again. A verdict that turns `blocked` is not
+   interrogated (D-165); it and a `diff.` finding go to remediate.
+4. **`remediate`**, when the outcome is `blocked` or a `diff.` finding stands: it hands `implement` the findings and
+   verifies again, while each pass converges, within D-179's limits — ending `pass` or `escalated`.
+5. **`pr`**, once the cycle has an outcome (below).
 
 | Outcome | What it is |
 |---|---|

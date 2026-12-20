@@ -224,6 +224,20 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_planning_step_that_ends_after_the_intent_is_started_again_on_its_cycle_and_the_cycle_is_built()
+    {
+        // In a real factory run, four of six planning steps ended at the intent's hand-back, the plan never started (D-251).
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Successors("chart");
+        var processes = new Processes(planAs: First, stopPlanning: true, planOnRestart: true);
+
+        RunWave.Response ran = await RunTheWave(scratch, processes);
+
+        Assert.IsTrue(processes.Prompts.Any(prompt => prompt.EndsWith("--step plan --item " + First, StringComparison.Ordinal)), "Started again on the cycle it opened: " + string.Join(", ", processes.Prompts));
+        Assert.AreEqual(RunWave.MergedState, ran.Items.Single().State, string.Join("; ", ran.Record.TakenOut.Select(t => t.Cycle + ": " + t.Reason)));
+    }
+
+    [TestMethod]
     public async Task A_cycle_the_wave_could_not_plan_leaves_its_branch_for_a_plan_branch_of_its_own()
     {
         // D-246: a cycle stopped in planning waits for a person. Left on the run's branch it holds the run's pull request
@@ -804,7 +818,7 @@ public sealed class RunMergeTests
     /// cycle on a blocker, as <c>sdlc wave defer</c> would, when told to; planning a successor opens its cycle and writes
     /// its plan, when told which cycle; anything else does nothing.
     /// </summary>
-    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null, bool stopAtEvidence = false, bool verdictUncommitted = false, bool blockedThenPass = false, bool blockedThenIdle = false) : IAgentProcess
+    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null, bool stopAtEvidence = false, bool verdictUncommitted = false, bool blockedThenPass = false, bool blockedThenIdle = false, bool planOnRestart = false) : IAgentProcess
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> prompts = new();
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> started = new();
@@ -850,6 +864,13 @@ public sealed class RunMergeTests
                     Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + planAs + "/plan.md", "# plan\n");
                 }
 
+                return new AgentExit(0, false, null);
+            }
+
+            // Started again on the cycle a planning step opened, to-plan writes its plan.
+            if (planOnRestart && planAs is not null && prompt.EndsWith("--step plan --item " + planAs, StringComparison.Ordinal))
+            {
+                Scratch.Write(launch.WorkingDirectory, ".sdlc/cycles/" + planAs + "/plan.md", "# plan\n");
                 return new AgentExit(0, false, null);
             }
 

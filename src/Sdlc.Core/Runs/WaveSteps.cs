@@ -86,6 +86,7 @@ public static class WaveSteps
 
         return
         [
+            .. BuildRun.ModelArguments(),
             "--plugin-dir",
             pluginDirectory,
             "-p",

@@ -32,7 +32,7 @@ public static class BuildRun
     /// first step with no report -- which is what every build did while this list was missing (D-202). The suite holds
     /// it to the skills table, so a skill added to either playbook cannot be left off.
     /// </remarks>
-    public static IReadOnlyList<string> Skills { get; } = ["implement", "verify", "remediate", "pr", "resolve-conflict"];
+    public static IReadOnlyList<string> Skills { get; } = ["implement", "verify", "interrogate", "remediate", "pr", "resolve-conflict"];
 
     /// <summary>The tools every build's own process may use.</summary>
     /// <remarks>
@@ -90,6 +90,16 @@ public static class BuildRun
     /// </remarks>
     public static IReadOnlyList<string> OutputFormat { get; } = ["--output-format", "json"];
 
+    /// <summary>
+    /// The environment variable naming the model a build's and a wave step's own process runs, when it is set: the
+    /// factory sets it (D-251). Unset, the host's own default; readers are never named it.
+    /// </summary>
+    public const string ModelVariable = "SDLC_AGENT_MODEL";
+
+    /// <summary>The arguments that name the model <see cref="ModelVariable"/> holds, or none when it is unset.</summary>
+    internal static IReadOnlyList<string> ModelArguments() =>
+        Environment.GetEnvironmentVariable(ModelVariable) is { } model && model.Trim().Length > 0 ? ["--model", model.Trim()] : [];
+
     /// <summary>Registers this operation's handlers.</summary>
     /// <param name="services">The collection to add to.</param>
     /// <returns>The same collection, for chaining.</returns>
@@ -136,7 +146,7 @@ public static class BuildRun
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginDirectory);
 
-        return ["--plugin-dir", pluginDirectory, "-p", PromptFor(id, inRun), .. OutputFormat, "--allowedTools", .. AllowedToolsWith(buildTools ?? [])];
+        return [.. ModelArguments(), "--plugin-dir", pluginDirectory, "-p", PromptFor(id, inRun), .. OutputFormat, "--allowedTools", .. AllowedToolsWith(buildTools ?? [])];
     }
 
     /// <summary>
@@ -613,18 +623,8 @@ public static class BuildRun
 
         /// <summary>Commits what the build left uncommitted in the cycle's own folder: its verdict, rounds and records.</summary>
         /// <remarks>Only the cycle's folder, and what git ignores stays ignored: code left uncommitted is the build's to answer for.</remarks>
-        private static async Task KeepRecords(string worktree, CycleId id, CancellationToken cancellationToken)
-        {
-            string folder = string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, id.ToString());
-
-            await Runs.LongProcess.Git(worktree, cancellationToken, "add", "--", folder).ConfigureAwait(false);
-            (int staged, _) = await Runs.LongProcess.Git(worktree, cancellationToken, "diff", "--cached", "--quiet", "--", folder).ConfigureAwait(false);
-
-            if (staged != 0)
-            {
-                await Runs.LongProcess.Git(worktree, cancellationToken, "commit", "-m", id + ": the records the build left uncommitted", "--", folder).ConfigureAwait(false);
-            }
-        }
+        private static Task<bool> KeepRecords(string worktree, CycleId id, CancellationToken cancellationToken) =>
+            Runs.RunGit.Commit(worktree, id + ": the records the build left uncommitted", cancellationToken, string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, id.ToString()));
 
         /// <summary>
         /// Whether the cycle's build has a step still to take: evidence for the code it has now and no verdict, or a

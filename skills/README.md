@@ -101,10 +101,10 @@ stage skill (D-29), and it is now `to-plan`'s, run the same way on the intent, t
 | [`refine`](#refine) | single | — |
 | [`steer`](#steer) | single | — |
 | [`draft`](#draft) | single | — |
-| [`build`](#build) | playbook | `implement`, `verify`, `remediate`, `pr` |
+| [`build`](#build) | playbook | `implement`, `verify`, `interrogate`, `remediate`, `pr` |
 | [`implement`](#implement) | single | — |
 | [`verify`](#verify) | single | — |
-| [`remediate`](#remediate) | playbook | `resolve-conflict`, `implement`, `verify`, `pr` |
+| [`remediate`](#remediate) | playbook | `resolve-conflict`, `implement`, `verify`, `interrogate`, `pr` |
 | [`pr`](#pr) | single | — |
 | [`resolve-conflict`](#resolve-conflict) | single | — |
 | [`status`](#status) | single | — |
@@ -1270,7 +1270,7 @@ hook's denial as a configuration problem.
 **A playbook.** Carries approved cycles to their pull requests — the one named, or every approved cycle when none
 is (D-178, D-187). In a person's session it asks the gate and runs `sdlc build`, which commits the placed approval,
 admits the plan, opens the build's worktree and starts this playbook again in a process of its own with
-`--unattended`. There, for each cycle, it runs `implement`, `verify`, `remediate` while it converges — deviating
+`--unattended`. There, for each cycle, it runs `implement`, `verify`, `interrogate` on the verdict, `remediate` while it converges — deviating
 within limits before it escalates (D-179) — and `pr`. It hands back the report: every deviation, every choice the
 build made that nothing approved settled, and every concern (D-181).
 
@@ -1280,7 +1280,7 @@ build made that nothing approved settled, and every concern (D-181).
 | Stage | build, verify and the pull request, once the gate is satisfied |
 | Started by | a person saying *build it*, after the cycle's planning documents are approved; with `--unattended`, the process `sdlc build` starts; with `--no-pr`, a process `sdlc wave run` starts for one cycle of the wave |
 | Reads | `sdlc gate`, then `sdlc cycles --queued` and `--claims` in its own process |
-| Writes | nothing itself: what `implement`, `verify`, `remediate` and `pr` write, for each cycle, in its own worktree on `cycle/<id>/build-unattended` |
+| Writes | nothing itself: what `implement`, `verify`, `interrogate`, `remediate` and `pr` write, for each cycle, in its own worktree on `cycle/<id>/build-unattended` |
 
 #### Syntax
 
@@ -1335,7 +1335,7 @@ run` starts waves and merges them — and a series is what the factory runs now.
 
 #### See also
 
-- [`implement`](#implement), [`verify`](#verify), [`remediate`](#remediate), [`pr`](#pr) — what it runs
+- [`implement`](#implement), [`verify`](#verify), [`interrogate`](#interrogate), [`remediate`](#remediate), [`pr`](#pr) — what it runs
 - [`wave`](#wave), [`series`](#series) — the runs that start it once per cycle
 - [Running a cycle](../docs/guides/running-a-cycle.md), [Running the factory](../docs/guides/running-the-factory.md)
 
