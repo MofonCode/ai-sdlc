@@ -33,10 +33,12 @@ commit on its plan branch. `series.json` may name an item `steered`, which an ol
 **Fixed since.** `sdlc factory run` said `az` was not on the PATH on a Windows machine that had the Azure CLI, which
 installs as `az.cmd`. It now looks for the CLI as the shell does, as every other command that starts one already did.
 
-**A build that records its evidence and stops goes on to its verdict** (D-251). In two real factory runs every build
-that recorded green evidence ended in the same minute, with no verification, and was taken out: eleven builds, none
-merged. A build that ends with evidence for the code its branch has and no verdict is now started once more, and that
-process starts at verify. And the factory's pipeline names the model every process it starts uses, Opus, rather than
+**A build that stops part way is carried on to its outcome** (D-251). In two real factory runs every build that
+recorded green evidence ended in the same minute, with no verification, and was taken out: eleven builds, none
+merged. Started again by hand, one verified, found the verdict blocked, and ended there too, before remediating and
+with its verdict uncommitted. Now, when a build's process ends, the binary commits the cycle's records it left, and
+while the cycle has a step still to take -- evidence and no verdict, or a blocked verdict remediation is still working
+-- starts the build again at that step, until a process changes nothing. And the factory's pipeline names the model every process it starts uses, Opus, rather than
 whichever its credential defaults to: the builds that stopped all ran under the default, and the ones run as a person
 runs them did not stop. **What moving to it asks:** the pipeline is written again by `sdlc factory`, or by the
 upgrade, to carry the model; check that the factory's credential may use Opus.

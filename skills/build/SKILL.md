@@ -205,7 +205,8 @@ running at once. Whether anything reads them is the solution's AppHost's busines
 
 In the cycle's worktree, each skill as it is written, **starting at the step `sdlc status <id>` names** — evidence
 with no verdict goes straight to verify, a blocked verdict to remediate — and **committing after every step**
-(D-233):
+(D-233). **A skill handing back is not the end of this playbook**: when `implement` or `verify` says *then stop* or
+names the next step, that step is yours, now, in this same process (D-251):
 
 1. **`implement`**, handed the approved plan. It writes the code and tests, records deviations and choices, and
    records the evidence. If the build or tests are red after it, the cycle did not finish.

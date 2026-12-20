@@ -1903,8 +1903,10 @@ changed after the last merge but what a merge of the integration branch brought.
 no cycle covers gets that work written as a successor that `blocks:` it, and is parked on it -- a test that comes and
 goes is one case of this, checked against the evidence first -- one new blocker per cycle, then a person. Either way
 **the wave closes**: it starts nothing more, finishes what is running, and **releases** what it never started, so the
-blocker gets a wave of its own straight away. **A build that stops with its evidence current and no verdict is
-started once more**, at verify, and only once (D-251). A cycle that cannot be saved is **taken out** -- its verification stayed
+blocker gets a wave of its own straight away. **The binary carries a build to its outcome** (D-251): when a build's
+process ends, the cycle's records it left are committed, and while the cycle has a step still to take -- evidence and
+no verdict, or a blocked verdict remediation has not escalated -- the build is started again at that step, until a
+process changes nothing. A cycle that cannot be saved is **taken out** -- its verification stayed
 blocked, its build stopped before a verdict, its merge conflicted, or the suite failed on the result -- never merged,
 its branch pushed; it is not abandoned, and a person starts a wave from it later. **A take-out says why and what to
 answer** (D-249): the binary's sentence says how it stopped, and the judge, which read what the build handed back, notes
@@ -7892,35 +7894,40 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
-### D-251 — A build that stops with its evidence current and no verdict is started once more, and the factory names its model
+### D-251 — The binary carries a cycle's build to its outcome, and the factory names its model
 
 **Governs:** §10.5, §10.6
 
 **Extends D-249**, which told a build that never reached a verdict apart from one that failed it, and **D-233**, whose
 build starts at the step `sdlc status` names.
 
-**Decision.** When a build's own process ends cleanly, with evidence whose `head.sha` carries the code its branch has
-now -- nothing outside `.sdlc/` changed since -- and no verdict, the binary starts the build once more in the same
-worktree. The playbook starts at the step `sdlc status` names, which is then verify, so the second process adjudicates
-and goes on to remediation or its pull request; it builds nothing again. Once, and no more: a build that stops there a
-second time is left as it was, for the wave's judge to read. A process that failed, timed out or hit host trouble is
-not started again here, and evidence older than the branch's code is a build stopped part way through its next pass,
-never a verification to start. Separately, the factory's pipeline writes the model every process it starts uses --
-Opus -- into the agent's own settings, beside its credential.
+**Decision.** When a build's own process for one cycle ends cleanly, the binary commits what it left uncommitted in the
+cycle's own folder -- its verdict, rounds and records, never code -- and reads where the cycle stands. While it has a
+step still to take, the binary starts the build again in the same worktree, and the playbook starts at that step:
+evidence whose `head.sha` carries the code the branch has now (nothing outside `.sdlc/` changed since) and no verdict
+goes to verify; a `blocked` verdict with findings standing that remediation has not escalated goes to remediate. It
+stops when the cycle has an outcome -- passed, escalated, or blocked with nothing for remediation to work -- or when a
+process ends with the branch where it was before it started. A process that failed, timed out or hit host trouble is
+not started again here. Separately, the factory's pipeline writes the model every process it starts uses -- Opus --
+into the agent's own settings, beside its credential.
 
 **Why.** Two real factory runs took out every build they started: eleven in the latest, none merged. Each that
 recorded green evidence -- 607 to 634 tests, none failed, coverage over its floor -- ended in the same minute without
-verifying, its `implement` hand-back taken for the end of the run. Every one ran under the model its credential
-defaulted to; the builds of an earlier series run as a person runs them, under Opus, recorded their evidence and went
-on to their verdicts. Nothing in the playbook or the binary had changed between them. A step the playbook already
-names should not depend on which model reads it, so the binary starts the step; and the factory should not depend on
-a credential's default either.
+verifying, its `implement` hand-back taken for the end of the run. One of them started again by hand on the factory's
+own image, at verify, adjudicated, found the verdict blocked, and ended there too: `remediate` never started, and
+`verify.md` was left uncommitted, so the wave, which reads the verdict from the branch, would have taken it out as
+never verified. Each skill ends by handing back, and a headless process read each hand-back as the end of the build.
+A step the playbook already names should not depend on which model reads it, so the binary starts the step; and the
+factory should not depend on a credential's default either.
 
 **Rejected.** *The binary running verify itself*: the verdict's round, its remediation and the pull request are the
-playbook's, and a second path to them would drift from the first. *Starting it again while it makes progress*: the one
-stop seen was after evidence, and an unbounded restart is a loop nobody has seen yet. *Only pinning the model*: it
-rests on a cause inferred from two runs, and the next model's default may stop somewhere else. *A model parameter on
-the run*: one more thing to pick each time, for a choice nobody has asked to make.
+playbook's, and a second path to them would drift from the first. *Starting it again once, only before a verdict*: the
+first draft of this decision, and the run started again by hand stopped at the very next hand-back. *A cap on
+restarts*: remediation's end is its own predicate on progress (D-66, D-179), and a count here would be the ceiling D-66
+refused; a process that moves nothing is what ends it. *The turn-end hook refusing the end of a build with no outcome*:
+the host lets a refused turn end at the second stop, so it carries a build one step at most, and it is one host's.
+*Only pinning the model*: it rests on a cause inferred from two runs, and the next model's default may stop somewhere
+else. *A model parameter on the run*: one more thing to pick each time, for a choice nobody has asked to make.
 
 ### D-250 — A series takes what earlier runs left out once a person changed it, and never spends a wave on one waiting for answers
 

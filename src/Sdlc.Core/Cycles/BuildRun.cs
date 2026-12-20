@@ -549,15 +549,18 @@ public static class BuildRun
     }
 
     /// <remarks>
-    /// <para><strong>A build that ends with its evidence current and no verdict is started once more</strong> (D-251).
-    /// The playbook starts at the step <c>sdlc status</c> names, which is then verify, so the second process
-    /// adjudicates and goes on from there; it builds nothing again. Every factory build of two real runs that recorded
-    /// green evidence ended in the same minute, its <c>implement</c> hand-back taken for the end of the run, and each
-    /// was taken out as never reaching its verification. Once more and no more: a build that stops there a second
-    /// time stopped for a reason, and the wave's judge reads it.</para>
-    /// <para><strong>Current means its <c>head.sha</c> carries the code the branch has now</strong>: nothing outside
-    /// <c>.sdlc/</c> changed since. Evidence from before a later change is a build that stopped part way through its
-    /// next pass, which is the judge's to read, never a verification to start.</para>
+    /// <para><strong>The binary carries a cycle's build to its outcome, not the model</strong> (D-251). The playbook runs
+    /// <c>implement</c>, <c>verify</c> and <c>remediate</c> in one process, and each skill ends by handing back; a
+    /// headless process took a hand-back for the end of the build. In two real factory runs every build that recorded
+    /// green evidence ended in the same minute, and a build started again at verify adjudicated, found the verdict
+    /// blocked, and ended there too, with <c>remediate</c> never started and <c>verify.md</c> never committed.</para>
+    /// <para><strong>So after each process ends cleanly</strong>, the cycle's records it left are committed -- a verdict
+    /// the wave cannot see on the branch is no verdict -- and while the cycle has no outcome the build is started again,
+    /// at the step <c>sdlc status</c> names: evidence for the code the branch has and no verdict goes to verify, a blocked
+    /// verdict remediation has not given up on goes to remediate.</para>
+    /// <para><strong>It stops when a process changes nothing</strong>: the branch where it was before it started. That
+    /// is a measure of progress, not a count; remediation's own rules (D-179) are what end a blocked loop, by
+    /// escalating.</para>
     /// </remarks>
     private sealed class LaunchHandler(IAgentProcess agents) : IRequestHandler<Launch, AgentExit>
     {
@@ -565,29 +568,96 @@ public static class BuildRun
         {
             ArgumentNullException.ThrowIfNull(request);
 
-            Result<AgentExit> first = await Start(agents, request.Worktree, Arguments, cancellationToken).ConfigureAwait(false);
+            string? before = request.Id is null ? null : await Head(request.Worktree, cancellationToken).ConfigureAwait(false);
+            Result<AgentExit> last = await Start(agents, request.Worktree, Arguments, cancellationToken).ConfigureAwait(false);
 
-            if (first.IsFailed || !first.Value.Succeeded || request.Id is not { } id || !await StoppedBeforeVerify(request.Worktree, id, cancellationToken).ConfigureAwait(false))
+            if (last.IsFailed || request.Id is not { } id)
             {
-                return first;
+                return last;
             }
 
-            Result<AgentExit> again = await Start(agents, request.Worktree, Arguments, cancellationToken).ConfigureAwait(false);
+            List<string> refused = [.. last.Value.Refused];
 
-            return again.IsFailed
-                ? first
-                : Result.Ok(again.Value with { Refused = [.. first.Value.Refused, .. again.Value.Refused] });
+            while (last.Value.Succeeded)
+            {
+                await KeepRecords(request.Worktree, id, cancellationToken).ConfigureAwait(false);
+                string? after = await Head(request.Worktree, cancellationToken).ConfigureAwait(false);
+
+                if (string.Equals(before, after, StringComparison.Ordinal) || !await Unfinished(request.Worktree, id, cancellationToken).ConfigureAwait(false))
+                {
+                    break;
+                }
+
+                before = after;
+                Result<AgentExit> next = await Start(agents, request.Worktree, Arguments, cancellationToken).ConfigureAwait(false);
+
+                if (next.IsFailed)
+                {
+                    break;
+                }
+
+                last = next;
+                refused.AddRange(next.Value.Refused);
+            }
+
+            return Result.Ok(last.Value with { Refused = [.. refused.Distinct(StringComparer.Ordinal)] });
 
             IReadOnlyList<string> Arguments(IReadOnlyList<string> tools) => ArgumentsFor(request.Id, request.PluginDirectory, tools, request.InRun);
         }
 
-        /// <summary>Whether the build recorded evidence for the code it has now, and wrote no verdict.</summary>
-        private static async Task<bool> StoppedBeforeVerify(string worktree, CycleId id, CancellationToken cancellationToken)
+        private static async Task<string?> Head(string worktree, CancellationToken cancellationToken)
+        {
+            (int code, string said) = await Runs.LongProcess.Git(worktree, cancellationToken, "rev-parse", "HEAD").ConfigureAwait(false);
+            return code == 0 ? said.Trim() : null;
+        }
+
+        /// <summary>Commits what the build left uncommitted in the cycle's own folder: its verdict, rounds and records.</summary>
+        /// <remarks>Only the cycle's folder, and what git ignores stays ignored: code left uncommitted is the build's to answer for.</remarks>
+        private static async Task KeepRecords(string worktree, CycleId id, CancellationToken cancellationToken)
+        {
+            string folder = string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, id.ToString());
+
+            await Runs.LongProcess.Git(worktree, cancellationToken, "add", "--", folder).ConfigureAwait(false);
+            (int staged, _) = await Runs.LongProcess.Git(worktree, cancellationToken, "diff", "--cached", "--quiet", "--", folder).ConfigureAwait(false);
+
+            if (staged != 0)
+            {
+                await Runs.LongProcess.Git(worktree, cancellationToken, "commit", "-m", id + ": the records the build left uncommitted", "--", folder).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
+        /// Whether the cycle's build has a step still to take: evidence for the code it has now and no verdict, or a
+        /// blocked verdict with findings standing that remediation has not escalated.
+        /// </summary>
+        private static async Task<bool> Unfinished(string worktree, CycleId id, CancellationToken cancellationToken)
         {
             Cycle cycle = new(id, worktree);
+            string verify = cycle.PathOf(ArtifactKind.Verify);
+
+            if (!File.Exists(verify))
+            {
+                return await EvidenceCurrent(worktree, cycle, cancellationToken).ConfigureAwait(false);
+            }
+
+            string text = await File.ReadAllTextAsync(verify, cancellationToken).ConfigureAwait(false);
+
+            if (Frontmatter.Read(text, verify) is not { IsSuccess: true } split
+                || !string.Equals(Frontmatter.Key(split.Value.Yaml, "outcome")?.Trim(), "blocked", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            Result<Findings.RemediationState> state = await Findings.RemediationBudget.Read(cycle, cancellationToken).ConfigureAwait(false);
+            return state.IsSuccess && state.Value.Blocked && !state.Value.Escalated;
+        }
+
+        /// <summary>Whether the build recorded evidence whose <c>head.sha</c> carries the code the branch has now: nothing outside <c>.sdlc/</c> changed since.</summary>
+        private static async Task<bool> EvidenceCurrent(string worktree, Cycle cycle, CancellationToken cancellationToken)
+        {
             string head = Path.Combine(cycle.EvidenceDirectory, Evidence.RecordEvidence.HeadFileName);
 
-            if (File.Exists(cycle.PathOf(ArtifactKind.Verify)) || !File.Exists(head))
+            if (!File.Exists(head))
             {
                 return false;
             }
