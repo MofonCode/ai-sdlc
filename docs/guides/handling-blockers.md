@@ -338,7 +338,8 @@ Abandoning is terminal and recorded with a reason, and the rename is yours, like
 
 **A cycle that stays blocked or escalated in a run of several is taken out of it** (D-235). It was built on a branch
 of its own, so it is simply never merged: its branch is pushed with its code, verdict and findings, and the run carries
-on and opens its pull request without it. The same happens to a cycle that passed but whose merge conflicted, or whose
+on and opens its pull request without it. The same happens to a cycle that passed but whose merge conflicted — except over `.sdlc/coverage.json` alone,
+which both cycles' evidence wrote and the merge settles itself, keeping the lower rate (D-256) — or whose
 merge the suite failed on — two cycles can each pass alone and break each other — or on which the suite did not run:
 the build failed, the solution's `suite_command` wrote no results, or `solution.md` could not be read. The reason quotes
 the last lines the build or the command printed. Every successor that succeeds it and

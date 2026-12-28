@@ -30,6 +30,7 @@ public sealed class RunMergeTests
     private const string First = "20261121_1000_00";
     private const string Second = "20261121_1000_01";
     private const string Third = "20261121_1000_02";
+    private const string Baseline = ".sdlc/" + Coverage.BaselineFileName;
 
     [TestMethod]
     public async Task A_cycle_merged_with_the_suite_green_on_the_result_keeps_the_merge_and_its_evidence()
@@ -97,6 +98,110 @@ public sealed class RunMergeTests
         CollectionAssert.Contains(merged.Files.ToList(), "README.md");
         Assert.AreEqual(before, scratch.Head());
         Assert.AreEqual(string.Empty, scratch.Git("status --porcelain").Trim(), "Nothing is left half merged.");
+    }
+
+    [TestMethod]
+    public async Task Two_cycles_that_both_moved_the_coverage_baseline_both_merge_and_the_lower_rate_stands()
+    {
+        // A real series took out a cycle that passed every criterion, over this file alone: both cycles' evidence runs had
+        // written the baseline, and the first to merge won (D-256).
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.80));
+        Build(scratch, First, ("src/First.cs", "// first\n"), (Baseline, Coverage.WriteBaseline(0.85)));
+        Build(scratch, Second, ("src/Second.cs", "// second\n"), (Baseline, Coverage.WriteBaseline(0.82)));
+        var suite = new Suite();
+
+        MergeIntoRun.Response first = await Merge(scratch, suite, First, RunKind.Wave);
+        MergeIntoRun.Response second = await Merge(scratch, suite, Second, RunKind.Wave);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, first.Outcome, first.Detail);
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, second.Outcome, second.Detail);
+        Assert.AreEqual(0.82, Coverage.ReadBaseline(scratch.Git("show HEAD:" + Baseline)), "Neither side measured the two together, so the lower rate is the one the tree is known to reach.");
+        Assert.AreEqual(2, suite.Runs, "Code changed, so the suite still ran on the second merge.");
+        StringAssert.Contains(second.Detail, "keeps the lower rate, 0.8200", "The run's log says the baseline was settled.");
+        Assert.AreEqual(second.Head, scratch.Git("rev-parse HEAD^").Trim(), "The settled merge is the commit the suite ran on, its evidence on top.");
+        Assert.AreEqual(2, scratch.Git("rev-list --parents -n 1 " + second.Head).Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - 1, "It is concluded as a merge, not flattened.");
+        Assert.IsTrue(File.Exists(Path.Combine(scratch.Root, "src", "Second.cs")));
+    }
+
+    [TestMethod]
+    public async Task A_conflict_in_the_coverage_baseline_and_in_code_is_still_a_conflict()
+    {
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.80));
+        Build(scratch, First, ("src/Shared.cs", "// the cycle's\n"), (Baseline, Coverage.WriteBaseline(0.85)));
+        Build(scratch, Second, ("src/Shared.cs", "// the wave's\n"), (Baseline, Coverage.WriteBaseline(0.82)));
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, (await Merge(scratch, new Suite(), Second, RunKind.Wave)).Outcome);
+        string before = scratch.Head();
+
+        MergeIntoRun.Response merged = await Merge(scratch, new Suite(), First, RunKind.Wave);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Conflict, merged.Outcome, merged.Detail);
+        CollectionAssert.AreEquivalent(new[] { "src/Shared.cs", Baseline }, merged.Files.ToArray(), "Only the baseline alone is the binary's to settle.");
+        Assert.AreEqual(before, scratch.Head());
+        Assert.AreEqual(string.Empty, scratch.Git("status --porcelain").Trim(), "Nothing is left half merged.");
+    }
+
+    [TestMethod]
+    [DataRow("not json at all\n", "{\"line_rate\": 0.8400}\n", 0.84)]
+    [DataRow("{\"line_rate\": 0.8100}\n", "{\"rate\": 0.9}\n", 0.81)]
+    public async Task A_baseline_side_that_holds_no_rate_gives_way_to_the_one_that_does(string wave, string cycle, double kept)
+    {
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.80));
+        Build(scratch, First, ("src/First.cs", "// first\n"), (Baseline, cycle));
+        scratch.Commit(Baseline, wave);
+
+        MergeIntoRun.Response merged = await Merge(scratch, new Suite(), First, RunKind.Wave);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, merged.Outcome, merged.Detail);
+        Assert.AreEqual(kept, Coverage.ReadBaseline(scratch.Git("show HEAD:" + Baseline)));
+    }
+
+    [TestMethod]
+    public async Task A_run_behind_an_integration_branch_that_moved_the_baseline_still_takes_it_in()
+    {
+        // The merge a run's pull request does first, when main took a merged cycle meanwhile.
+        using var scratch = Scratch.Create("series/" + Run);
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.83));
+        scratch.Commit("src/Run.cs", "// the run's\n");
+        scratch.Git("switch development");
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.79));
+        scratch.Commit("src/Main.cs", "// main's\n");
+        scratch.Git("switch series/" + Run);
+
+        using var gate = Gate.For(scratch.Root, services => services.AddSingleton<ISuiteRunner>(new Suite()));
+        MergeIntoRun.Response merged = (await gate.Send<MergeIntoRun.Command, MergeIntoRun.Response>(
+            new MergeIntoRun.Command(RunKind.Series, Run, "development", "the integration branch development"))).Value;
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, merged.Outcome, merged.Detail);
+        Assert.AreEqual(0.79, Coverage.ReadBaseline(scratch.Git("show HEAD:" + Baseline)));
+    }
+
+    [TestMethod]
+    public void A_settled_baseline_is_the_lower_rate_or_whichever_side_holds_one()
+    {
+        Assert.AreEqual(0.81, Coverage.Settled(0.81, 0.86));
+        Assert.AreEqual(0.81, Coverage.Settled(0.86, 0.81));
+        Assert.AreEqual(0.86, Coverage.Settled(null, 0.86));
+        Assert.AreEqual(0.81, Coverage.Settled(0.81, null));
+        Assert.IsNull(Coverage.Settled(null, null));
+    }
+
+    /// <summary>A cycle's build branch from the run's branch, writing the given files.</summary>
+    private static void Build(Scratch scratch, string id, params (string Path, string Content)[] files)
+    {
+        string run = scratch.Git("branch --show-current").Trim();
+        scratch.Git("switch -c cycle/" + id + "/build-unattended");
+
+        foreach ((string path, string content) in files)
+        {
+            Scratch.Write(scratch.Root, path, content);
+        }
+
+        scratch.Git("add -A");
+        scratch.Git("commit -m \"Build " + id + "\"");
+        scratch.Git("switch " + run);
     }
 
     [TestMethod]
@@ -970,13 +1075,13 @@ public sealed class RunMergeTests
         Assert.AreEqual(2, waves.Pools.Count, "The second wave in a row that judged nothing ends it, with the third item never started.");
     }
 
-    private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite? suite, string cycle)
+    private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite? suite, string cycle, RunKind kind = RunKind.Series)
     {
         // No stand-in is the runner every solution is given: its own suite_command, or the native build and runner.
         using var gate = Gate.For(scratch.Root, suite is null ? null : services => services.AddSingleton<ISuiteRunner>(suite));
 
         Result<MergeIntoRun.Response> merged = await gate.Send<MergeIntoRun.Command, MergeIntoRun.Response>(
-            new MergeIntoRun.Command(RunKind.Series, Run, "cycle/" + cycle + "/build-unattended", "cycle " + cycle));
+            new MergeIntoRun.Command(kind, Run, "cycle/" + cycle + "/build-unattended", "cycle " + cycle));
 
         Assert.IsTrue(merged.IsSuccess, string.Join("; ", merged.Errors.Select(e => e.Message)));
         return merged.Value;
