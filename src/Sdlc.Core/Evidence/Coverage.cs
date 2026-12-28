@@ -310,6 +310,18 @@ public static class Coverage
         CultureInfo.InvariantCulture,
         $"{{\n  \"line_rate\": {Math.Round(rate, 4):0.0000}\n}}\n");
 
+    /// <summary>The baseline a merge keeps when both sides moved it: the lower rate (D-256).</summary>
+    /// <remarks>
+    /// Neither side measured the merged tree, each only its own code without the other's, so the higher rate could refuse
+    /// the next cycle for a fall it never caused. The lower is never above what the combined tree is known to reach, and
+    /// the next merged cycle's evidence measures it again. A side that is no rate gives way to the other.
+    /// </remarks>
+    /// <param name="ours">The rate on the branch merged into, or null when it cannot be read.</param>
+    /// <param name="theirs">The rate on the branch merged in, or null when it cannot be read.</param>
+    /// <returns>The rate to keep, or null when neither side holds one.</returns>
+    public static double? Settled(double? ours, double? theirs) =>
+        ours is { } mine && theirs is { } other ? Math.Min(mine, other) : ours ?? theirs;
+
     /// <summary>Reads the baseline file's rate.</summary>
     /// <param name="json">The file's text, or null when there is none.</param>
     /// <returns>The rate, or null.</returns>

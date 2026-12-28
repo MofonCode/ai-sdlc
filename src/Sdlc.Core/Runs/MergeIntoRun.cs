@@ -24,8 +24,10 @@ namespace Sdlc.Core.Runs;
 /// <para><strong>The merge is committed before the suite runs</strong>, on a working copy nobody had changed, so the
 /// suite always runs on a commit: a solution's own <c>suite_command</c> may clone it rather than read the working tree,
 /// and a merge it does not pass is undone as any other is (D-242).</para>
-/// <para><strong>A conflict is never resolved here.</strong> The merge is abandoned and the files named; which side
-/// wins is a person's to settle, or the cycle's to rebuild on the run's latest.</para>
+/// <para><strong>A conflict is never resolved here, but for the coverage baseline.</strong> The merge is abandoned and the
+/// files named; which side wins is a person's to settle, or the cycle's to rebuild on the run's latest. The baseline
+/// alone is the binary's own file, and two cycles passing in one wave both move it, so a conflict in it and nothing else
+/// keeps the lower rate and the merge goes on to its suite like any other (D-256).</para>
 /// </remarks>
 public static class MergeIntoRun
 {
@@ -107,19 +109,29 @@ public static class MergeIntoRun
                 .Git(root, cancellationToken, "merge", "--no-ff", "--no-edit", "-m", message, request.Source)
                 .ConfigureAwait(false);
 
+            string settled = string.Empty;
+
             if (merged != 0)
             {
                 (_, string unmerged) = await LongProcess.Git(root, cancellationToken, "diff", "--name-only", "--diff-filter=U").ConfigureAwait(false);
-                await LongProcess.Git(root, cancellationToken, "merge", "--abort").ConfigureAwait(false);
                 List<string> files = [.. Lines(unmerged)];
 
-                return Result.Ok(new Response(
-                    Outcome.Conflict,
-                    files.Count > 0
-                        ? string.Create(CultureInfo.InvariantCulture, $"{request.Label} conflicts with {branch} in {string.Join(", ", files)}.")
-                        : string.Create(CultureInfo.InvariantCulture, $"{request.Label} did not merge into {branch}: {Last(said)}"),
-                    null,
-                    files));
+                if (files is [Baseline] && await SettleBaseline(root, cancellationToken).ConfigureAwait(false) is { } kept)
+                {
+                    settled = kept;
+                }
+                else
+                {
+                    await LongProcess.Git(root, cancellationToken, "merge", "--abort").ConfigureAwait(false);
+
+                    return Result.Ok(new Response(
+                        Outcome.Conflict,
+                        files.Count > 0
+                            ? string.Create(CultureInfo.InvariantCulture, $"{request.Label} conflicts with {branch} in {string.Join(", ", files)}.")
+                            : string.Create(CultureInfo.InvariantCulture, $"{request.Label} did not merge into {branch}: {Last(said)}"),
+                        null,
+                        files));
+                }
             }
 
             string head = repository.CommitOf(root, "HEAD") ?? before;
@@ -132,7 +144,7 @@ public static class MergeIntoRun
             {
                 return Result.Ok(new Response(
                     Outcome.Merged,
-                    string.Create(CultureInfo.InvariantCulture, $"{request.Label} merged into {branch}: records only, so no suite ran."),
+                    string.Create(CultureInfo.InvariantCulture, $"{request.Label} merged into {branch}: records only, so no suite ran.{settled}"),
                     head,
                     []));
             }
@@ -157,7 +169,7 @@ public static class MergeIntoRun
 
                     return Result.Ok(new Response(
                         Outcome.Red,
-                        string.Create(CultureInfo.InvariantCulture, $"{request.Label} merged into {branch} cleanly, but {why}, so the merge was undone."),
+                        string.Create(CultureInfo.InvariantCulture, $"{request.Label} merged into {branch}{(settled.Length == 0 ? " cleanly" : string.Empty)}, but {why}, so the merge was undone."),
                         null,
                         failed));
                 }
@@ -171,7 +183,7 @@ public static class MergeIntoRun
 
                 return Result.Ok(new Response(
                     Outcome.Merged,
-                    string.Create(CultureInfo.InvariantCulture, $"{request.Label} merged into {branch} at {head[..Math.Min(12, head.Length)]}, {Count(tests.Value.Count, "test")} run on the result, none failing."),
+                    string.Create(CultureInfo.InvariantCulture, $"{request.Label} merged into {branch} at {head[..Math.Min(12, head.Length)]}, {Count(tests.Value.Count, "test")} run on the result, none failing.{settled}"),
                     head,
                     []));
             }
@@ -182,6 +194,41 @@ public static class MergeIntoRun
                     Directory.Delete(results, recursive: true);
                 }
             }
+        }
+
+        /// <summary>
+        /// Settles a merge stopped only on the coverage baseline: writes the lower of the two rates, or the side that holds
+        /// one, and concludes the merge with the message it was started with (D-256).
+        /// </summary>
+        /// <returns>The sentence the merge's report adds, or null when it could not be concluded and is a conflict after all.</returns>
+        private static async Task<string?> SettleBaseline(string root, CancellationToken cancellationToken)
+        {
+            (int hasOurs, string ours) = await LongProcess.Git(root, cancellationToken, "show", ":2:" + Baseline).ConfigureAwait(false);
+            (int hasTheirs, string theirs) = await LongProcess.Git(root, cancellationToken, "show", ":3:" + Baseline).ConfigureAwait(false);
+            double? rate = Coverage.Settled(
+                hasOurs == 0 ? Coverage.ReadBaseline(ours) : null,
+                hasTheirs == 0 ? Coverage.ReadBaseline(theirs) : null);
+
+            if (rate is null && hasOurs != 0)
+            {
+                return null;
+            }
+
+            // Neither side a rate: the run's side stands as it was.
+            await File.WriteAllTextAsync(
+                Path.Combine(root, Cycle.SdlcDirectoryName, Coverage.BaselineFileName),
+                rate is { } value ? Coverage.WriteBaseline(value) : ours,
+                cancellationToken).ConfigureAwait(false);
+
+            if ((await LongProcess.Git(root, cancellationToken, "add", "--", Baseline).ConfigureAwait(false)).Code != 0
+                || (await LongProcess.Git(root, cancellationToken, "commit", "--no-edit").ConfigureAwait(false)).Code != 0)
+            {
+                return null;
+            }
+
+            return rate is { } kept
+                ? string.Create(CultureInfo.InvariantCulture, $" Both sides had moved the coverage baseline, so it keeps the lower rate, {kept:0.0000}.")
+                : " Both sides had moved the coverage baseline and neither holds a rate, so the run's side stands.";
         }
 
         /// <summary>Every test the run's results files report; no results, or no tests, is a failure rather than a pass.</summary>
@@ -248,6 +295,8 @@ public static class MergeIntoRun
                 [MergeEvidence.RelativeDirectory(request.Kind, request.Id)],
                 string.Create(CultureInfo.InvariantCulture, $"Merge evidence: {request.Label}, suite green at {head[..Math.Min(12, head.Length)]}"));
         }
+
+        private const string Baseline = Cycle.SdlcDirectoryName + "/" + Coverage.BaselineFileName;
 
         private static string[] Lines(string text) =>
             text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

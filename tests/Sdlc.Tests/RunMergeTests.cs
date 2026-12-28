@@ -30,6 +30,7 @@ public sealed class RunMergeTests
     private const string First = "20261121_1000_00";
     private const string Second = "20261121_1000_01";
     private const string Third = "20261121_1000_02";
+    private const string Baseline = ".sdlc/" + Coverage.BaselineFileName;
 
     [TestMethod]
     public async Task A_cycle_merged_with_the_suite_green_on_the_result_keeps_the_merge_and_its_evidence()
@@ -97,6 +98,110 @@ public sealed class RunMergeTests
         CollectionAssert.Contains(merged.Files.ToList(), "README.md");
         Assert.AreEqual(before, scratch.Head());
         Assert.AreEqual(string.Empty, scratch.Git("status --porcelain").Trim(), "Nothing is left half merged.");
+    }
+
+    [TestMethod]
+    public async Task Two_cycles_that_both_moved_the_coverage_baseline_both_merge_and_the_lower_rate_stands()
+    {
+        // A real series took out a cycle that passed every criterion, over this file alone: both cycles' evidence runs had
+        // written the baseline, and the first to merge won (D-256).
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.80));
+        Build(scratch, First, ("src/First.cs", "// first\n"), (Baseline, Coverage.WriteBaseline(0.85)));
+        Build(scratch, Second, ("src/Second.cs", "// second\n"), (Baseline, Coverage.WriteBaseline(0.82)));
+        var suite = new Suite();
+
+        MergeIntoRun.Response first = await Merge(scratch, suite, First, RunKind.Wave);
+        MergeIntoRun.Response second = await Merge(scratch, suite, Second, RunKind.Wave);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, first.Outcome, first.Detail);
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, second.Outcome, second.Detail);
+        Assert.AreEqual(0.82, Coverage.ReadBaseline(scratch.Git("show HEAD:" + Baseline)), "Neither side measured the two together, so the lower rate is the one the tree is known to reach.");
+        Assert.AreEqual(2, suite.Runs, "Code changed, so the suite still ran on the second merge.");
+        StringAssert.Contains(second.Detail, "keeps the lower rate, 0.8200", "The run's log says the baseline was settled.");
+        Assert.AreEqual(second.Head, scratch.Git("rev-parse HEAD^").Trim(), "The settled merge is the commit the suite ran on, its evidence on top.");
+        Assert.AreEqual(2, scratch.Git("rev-list --parents -n 1 " + second.Head).Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - 1, "It is concluded as a merge, not flattened.");
+        Assert.IsTrue(File.Exists(Path.Combine(scratch.Root, "src", "Second.cs")));
+    }
+
+    [TestMethod]
+    public async Task A_conflict_in_the_coverage_baseline_and_in_code_is_still_a_conflict()
+    {
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.80));
+        Build(scratch, First, ("src/Shared.cs", "// the cycle's\n"), (Baseline, Coverage.WriteBaseline(0.85)));
+        Build(scratch, Second, ("src/Shared.cs", "// the wave's\n"), (Baseline, Coverage.WriteBaseline(0.82)));
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, (await Merge(scratch, new Suite(), Second, RunKind.Wave)).Outcome);
+        string before = scratch.Head();
+
+        MergeIntoRun.Response merged = await Merge(scratch, new Suite(), First, RunKind.Wave);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Conflict, merged.Outcome, merged.Detail);
+        CollectionAssert.AreEquivalent(new[] { "src/Shared.cs", Baseline }, merged.Files.ToArray(), "Only the baseline alone is the binary's to settle.");
+        Assert.AreEqual(before, scratch.Head());
+        Assert.AreEqual(string.Empty, scratch.Git("status --porcelain").Trim(), "Nothing is left half merged.");
+    }
+
+    [TestMethod]
+    [DataRow("not json at all\n", "{\"line_rate\": 0.8400}\n", 0.84)]
+    [DataRow("{\"line_rate\": 0.8100}\n", "{\"rate\": 0.9}\n", 0.81)]
+    public async Task A_baseline_side_that_holds_no_rate_gives_way_to_the_one_that_does(string wave, string cycle, double kept)
+    {
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.80));
+        Build(scratch, First, ("src/First.cs", "// first\n"), (Baseline, cycle));
+        scratch.Commit(Baseline, wave);
+
+        MergeIntoRun.Response merged = await Merge(scratch, new Suite(), First, RunKind.Wave);
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, merged.Outcome, merged.Detail);
+        Assert.AreEqual(kept, Coverage.ReadBaseline(scratch.Git("show HEAD:" + Baseline)));
+    }
+
+    [TestMethod]
+    public async Task A_run_behind_an_integration_branch_that_moved_the_baseline_still_takes_it_in()
+    {
+        // The merge a run's pull request does first, when main took a merged cycle meanwhile.
+        using var scratch = Scratch.Create("series/" + Run);
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.83));
+        scratch.Commit("src/Run.cs", "// the run's\n");
+        scratch.Git("switch development");
+        scratch.Commit(Baseline, Coverage.WriteBaseline(0.79));
+        scratch.Commit("src/Main.cs", "// main's\n");
+        scratch.Git("switch series/" + Run);
+
+        using var gate = Gate.For(scratch.Root, services => services.AddSingleton<ISuiteRunner>(new Suite()));
+        MergeIntoRun.Response merged = (await gate.Send<MergeIntoRun.Command, MergeIntoRun.Response>(
+            new MergeIntoRun.Command(RunKind.Series, Run, "development", "the integration branch development"))).Value;
+
+        Assert.AreEqual(MergeIntoRun.Outcome.Merged, merged.Outcome, merged.Detail);
+        Assert.AreEqual(0.79, Coverage.ReadBaseline(scratch.Git("show HEAD:" + Baseline)));
+    }
+
+    [TestMethod]
+    public void A_settled_baseline_is_the_lower_rate_or_whichever_side_holds_one()
+    {
+        Assert.AreEqual(0.81, Coverage.Settled(0.81, 0.86));
+        Assert.AreEqual(0.81, Coverage.Settled(0.86, 0.81));
+        Assert.AreEqual(0.86, Coverage.Settled(null, 0.86));
+        Assert.AreEqual(0.81, Coverage.Settled(0.81, null));
+        Assert.IsNull(Coverage.Settled(null, null));
+    }
+
+    /// <summary>A cycle's build branch from the run's branch, writing the given files.</summary>
+    private static void Build(Scratch scratch, string id, params (string Path, string Content)[] files)
+    {
+        string run = scratch.Git("branch --show-current").Trim();
+        scratch.Git("switch -c cycle/" + id + "/build-unattended");
+
+        foreach ((string path, string content) in files)
+        {
+            Scratch.Write(scratch.Root, path, content);
+        }
+
+        scratch.Git("add -A");
+        scratch.Git("commit -m \"Build " + id + "\"");
+        scratch.Git("switch " + run);
     }
 
     [TestMethod]
@@ -728,6 +833,37 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_build_running_through_the_runs_wind_down_is_stopped_at_the_last_margin_and_the_wave_pauses()
+    {
+        // A real factory run was killed at its limit with a build in hand: the wave started before the wind-down and only
+        // looked at the clock when a step landed, and its one build ran past the end (D-257).
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Wave(First);
+        var processes = new Processes(hangs: First);
+        var clock = new SkippingClock(processes.Building);
+        List<RunEvent> heard = [];
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<ISuiteRunner>(new Suite());
+            services.AddSingleton<IAgentProcess>(processes);
+            services.AddSingleton<TimeProvider>(clock);
+        });
+
+        Task<Result<RunWave.Response>> running = gate.Send<RunWave.Command, RunWave.Response>(
+            new RunWave.Command(Run, "/plugin", null, null, new Heard(heard), Until: clock.GetUtcNow().AddHours(6)));
+        Assert.AreSame(running, await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(60))), "The wave never heard the time limit while its build ran.");
+        Result<RunWave.Response> ran = await running;
+
+        Assert.IsTrue(ran.IsSuccess, string.Join("; ", ran.Errors.Select(e => e.Message)));
+        Assert.AreEqual(1, processes.Builds, "The build started before the wind-down.");
+        Assert.IsNotNull(ran.Value.Record.Paused, "Out of time with a build in hand, the wave pauses to be run again.");
+        Assert.IsNull(ran.Value.Record.Closed);
+        Assert.IsTrue(heard.Any(e => e.Message.Contains("time limit is near", StringComparison.Ordinal)), "The wind-down is told as it passes.");
+        Assert.IsTrue(heard.Any(e => e.Message.Contains("stopping cycle " + First, StringComparison.Ordinal)), "The build is stopped at the last margin, and said so.");
+    }
+
+    [TestMethod]
     public async Task Finishing_a_wave_closes_it_where_it_stands_releasing_what_was_never_built_and_leaving_a_build_on_its_branch()
     {
         // D-252: cut short, nothing new starts; a cycle never built goes back to the list, and one whose build reached no
@@ -970,13 +1106,13 @@ public sealed class RunMergeTests
         Assert.AreEqual(2, waves.Pools.Count, "The second wave in a row that judged nothing ends it, with the third item never started.");
     }
 
-    private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite? suite, string cycle)
+    private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite? suite, string cycle, RunKind kind = RunKind.Series)
     {
         // No stand-in is the runner every solution is given: its own suite_command, or the native build and runner.
         using var gate = Gate.For(scratch.Root, suite is null ? null : services => services.AddSingleton<ISuiteRunner>(suite));
 
         Result<MergeIntoRun.Response> merged = await gate.Send<MergeIntoRun.Command, MergeIntoRun.Response>(
-            new MergeIntoRun.Command(RunKind.Series, Run, "cycle/" + cycle + "/build-unattended", "cycle " + cycle));
+            new MergeIntoRun.Command(kind, Run, "cycle/" + cycle + "/build-unattended", "cycle " + cycle));
 
         Assert.IsTrue(merged.IsSuccess, string.Join("; ", merged.Errors.Select(e => e.Message)));
         return merged.Value;
@@ -1036,7 +1172,7 @@ public sealed class RunMergeTests
     /// cycle on a blocker, as <c>sdlc wave defer</c> would, when told to; planning a successor opens its cycle and writes
     /// its plan, when told which cycle; anything else does nothing.
     /// </summary>
-    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null, bool stopAtEvidence = false, bool verdictUncommitted = false, bool blockedThenPass = false, bool blockedThenIdle = false, bool planOnRestart = false) : IAgentProcess
+    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null, bool stopAtEvidence = false, bool verdictUncommitted = false, bool blockedThenPass = false, bool blockedThenIdle = false, bool planOnRestart = false, string? hangs = null) : IAgentProcess
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> prompts = new();
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> stops = new();
@@ -1044,10 +1180,14 @@ public sealed class RunMergeTests
         private int running;
         private int most;
         private int builds;
+        private readonly TaskCompletionSource building = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int Most => most;
 
         public int Builds => builds;
+
+        /// <summary>Done once the first build has started.</summary>
+        public Task Building => building.Task;
 
         public IReadOnlyList<string> Prompts => [.. prompts];
 
@@ -1108,6 +1248,7 @@ public sealed class RunMergeTests
             }
 
             Interlocked.Increment(ref builds);
+            building.TrySetResult();
             int now = Interlocked.Increment(ref running);
             InterlockedMax(ref most, now);
 
@@ -1116,6 +1257,15 @@ public sealed class RunMergeTests
                 string id = prompt.Split(' ')[1];
 
                 await Task.Delay(300, cancellationToken);
+
+                // A build longer than the run has left, as one ran past a factory run's limit: it ends only when stopped.
+                if (id == hangs)
+                {
+                    Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
+                    Scratch.Run(launch.WorkingDirectory, "add -A");
+                    Scratch.Run(launch.WorkingDirectory, "commit -m \"Code " + id + "\"");
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
 
                 int run = id == blocked ? started.AddOrUpdate(id, 1, (_, count) => count + 1) : 1;
 
@@ -1268,8 +1418,11 @@ public sealed class RunMergeTests
         }
     }
 
-    /// <summary>A clock whose waits end at once, moving its time on by each wait, so a limit is waited out in no time.</summary>
-    private sealed class SkippingClock : TimeProvider
+    /// <summary>
+    /// A clock whose waits end at once, moving its time on by each wait, so a limit is waited out in no time -- or, given a
+    /// task, once that task is done, so time only passes after what the test needs to have started.
+    /// </summary>
+    private sealed class SkippingClock(Task? from = null) : TimeProvider
     {
         private readonly DateTimeOffset start = new(2026, 11, 29, 2, 54, 0, TimeSpan.Zero);
         private long skipped;
@@ -1278,12 +1431,25 @@ public sealed class RunMergeTests
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            if (from is { IsCompleted: false } && dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan)
+            {
+                ITimer held = System.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                from.ContinueWith(_ => Skip(held, dueTime), TaskScheduler.Default);
+                return held;
+            }
+
             if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan)
             {
                 Interlocked.Add(ref skipped, dueTime.Ticks);
             }
 
             return System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+
+        private void Skip(ITimer held, TimeSpan dueTime)
+        {
+            Interlocked.Add(ref skipped, dueTime.Ticks);
+            held.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
         }
     }
 

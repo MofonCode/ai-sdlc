@@ -32,10 +32,19 @@ Desktop as the factory's rootless engine, and asked to rewire networking that pa
   skill has the judge name that environment, and ask first whether the build should run where the checks count when
   the environment may be what stopped it.
 - YamlDotNet moves to 18.1.2, past a high-severity advisory that made restore fail.
+- **Two cycles that both moved the coverage baseline no longer collide** (D-256), in a later build of the line. A real
+  wave built two cycles side by side; both passed, and the second was taken out because its merge into the wave
+  conflicted in `.sdlc/coverage.json` alone, which both evidence runs had written. A merge into a run that stops on
+  that file and nothing else now keeps the lower of the two rates, says so in its sentence, and runs the suite as any
+  merge does. A conflict anywhere else is a conflict as before.
+- **A run with a time limit pauses when a build runs through its last hour** (D-257), in a later build of the line. A
+  real factory run was killed at its limit with a build in hand: its last wave started before the wind-down, and it
+  looked at the clock only when a step landed. A wave waiting on a build now wakes at the wind-down too, and stops what
+  runs at the last margin, pushed and paused, as 0.69 meant.
 
 **What moving to it asks.** Nothing to write. A series may now run more waves than it did on the same list -- a work
 wave after a blocker wave that got nowhere -- and so spend more on a night it would have ended early. A cycle an earlier
-run took out over planning records alone is built on its next try.
+run took out over planning records alone is built on its next try. A cycle taken out only over the coverage baseline merges on its next try.
 
 ## 0.69
 

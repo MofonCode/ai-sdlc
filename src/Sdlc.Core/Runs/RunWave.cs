@@ -556,11 +556,21 @@ public static class RunWave
                         break;
                     }
 
-                    // While the host is out, the wait ending is reason enough to look again: what was held back can start.
-                    if (!closing && !winding && pause.Until is { } resume && resume > now
-                        && await Task.WhenAny(finished, Task.Delay(resume - now, clock, cancellationToken)).ConfigureAwait(false) != finished)
+                    // Two times are reason enough to look again before a step lands: the host back, so what was held back can
+                    // start, and the run's wind-down, so a build running through it is stopped at the last margin rather than
+                    // killed with the run. Waiting on the step alone, a build longer than the margins never heard the time
+                    // limit (D-257).
+                    DateTimeOffset? hostBack = !closing && !winding && pause.Until is { } resume && resume > now ? resume : null;
+                    DateTimeOffset? windsDown = !winding && stopStarting is { } wind && wind > now ? wind : null;
+
+                    if (Earlier(hostBack, windsDown) is { } look
+                        && await Task.WhenAny(finished, Task.Delay(look - now, clock, cancellationToken)).ConfigureAwait(false) != finished)
                     {
-                        Resume(pause, watch, request);
+                        if (hostBack is { } over && over <= look)
+                        {
+                            Resume(pause, watch, request);
+                        }
+
                         continue;
                     }
 
@@ -743,6 +753,9 @@ public static class RunWave
                 }
             }
         }
+
+        private static DateTimeOffset? Earlier(DateTimeOffset? one, DateTimeOffset? other) =>
+            one is { } a && other is { } b ? (a < b ? a : b) : one ?? other;
 
         private static void Resume(HostPause pause, WaveWatch watch, Command request)
         {

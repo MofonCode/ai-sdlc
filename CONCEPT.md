@@ -1918,7 +1918,8 @@ branch built before takes the wave's latest first** -- a cycle parked and taken 
 one an earlier run left -- and **where the two overlap in records alone, the wave's stand** (D-248, D-254): the coverage
 baseline, the planning documents, other cycles' records, a run's records, never the build's own deviations, evidence
 or verdict, and never code. A verdict judged against an intent, spec or plan the wave has replaced since is dropped, so
-the build starts again from the documents that stand. Its record, `.sdlc/waves/<id>/wave.json`, written only by the binary, holds what it took and
+the build starts again from the documents that stand. **A merge into a run that meets only in the coverage baseline is settled, not refused**
+(D-256): both sides moved the binary's own file, so the merge keeps the lower rate and runs the suite like any other. Its record, `.sdlc/waves/<id>/wave.json`, written only by the binary, holds what it took and
 how each item ended where git cannot say it, and is what it hands back to whoever started it. **A run's report tells
 each cycle where it ended**: one taken out and merged later passed, with a line for what each wave before did with it,
 and one still out is named once, with how often, why, its questions and its deviations, read from its own branch.
@@ -1946,7 +1947,8 @@ it finishes, each wave pushed, a build starts at the step its cycle's status nam
 request says so, however its last process exited (D-233). **A run that stops is continued, never restarted**: running it
 again picks up the wave it stopped in (D-230), on any machine, its worktree and branches taken from the remote when the
 machine has none. **A run with a time limit pauses before it rather than fail**: nothing new starts 45 minutes before
-it, what runs is stopped and pushed 10 minutes before it, and the series stays open, one at a time, until it is
+it, what runs is stopped and pushed 10 minutes before it -- a wave waiting on a build looks at the clock at both
+times, not only when a step lands (D-257) -- and the series stays open, one at a time, until it is
 continued or **finished** -- its open wave closed where it stands and its pull request opened for what it has, the rest
 left for the next series (D-252). The series' record, `.sdlc/series/<id>/series.json`, is written only by
 the binary and says which waves it started and what each carried; membership in a series lives there and nowhere else.
@@ -7909,6 +7911,54 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
+### D-257 — A wave waiting on a build wakes at the run's wind-down
+
+**Governs:** §10.6
+
+**Amends D-252**, whose margins were checked only when a step landed.
+
+**Decision.** While a step runs, a wave waits for the first of three things: a step landing, the host coming back from
+a usage limit, and the run's wind-down, forty-five minutes before its limit. Waking at the wind-down, it starts nothing
+more and waits for what runs until the last margin, ten minutes before the limit, where it stops each step, pushes what
+each committed and pauses, as D-252 states.
+
+**Why.** A real factory run was killed at its six-hour limit with a build in hand and no pull request. Its last wave
+started an hour before the limit, before the wind-down, and its one build was still working at the end. The wave
+checked the clock only at the top of its loop, and the loop waited on that build with no timer until it was already
+winding down, so it never heard either margin. Any build longer than the forty-five minutes left met it.
+
+**Rejected.** *Checking the clock on a fixed beat*: it wakes the wave for nothing, and the wind-down is a time known
+when the wave starts. *Giving every build its own deadline*: stopping steps is the wave's, which pushes what each
+committed and records the pause in one place.
+
+### D-256 — A merge into a run that meets only in the coverage baseline keeps the lower rate and goes on
+
+**Governs:** §10.6, §11
+
+**Extends D-248**, whose baseline was never an overlap for a branch brought up to a wave or a base merged with the
+integration branch, and never for the merge into the run itself.
+
+**Decision.** When a merge into a run -- a passed cycle into its wave, a wave into its series, the integration branch
+into a run before its pull request -- stops on `.sdlc/coverage.json` and nothing else, the binary settles it: the lower
+of the two rates, or the side that holds a rate when the other does not, or the run's side when neither does. It
+concludes the merge, says so in the merge's sentence, and runs the suite on the result as on any merge that changed
+code. A conflict anywhere else, alone or beside the baseline, is a conflict as before.
+
+**Why.** A real series built two cycles side by side in one wave; both passed, every criterion and every test, and both
+evidence runs wrote the baseline. The first merged, the second conflicted in that file alone and was taken out with its
+verdict, spending its one try, and the judge asked a person which side of the file stands -- a question about a number
+the binary wrote, which no person answers better. With two builds at a time, nearly every wave that merges two cycles
+met it. The lower rate because neither side measured the merged tree, each only its own code without the other's: the
+higher could refuse the next cycle for a fall it never caused, and the lower is never above what the combined tree is
+known to reach. The next merged cycle's evidence measures it again.
+
+**Rejected.** *The incoming side, as a base merged with the integration branch takes it*: one command, but it can raise
+the baseline above what the tree is known to reach. *The run's side, as a branch brought up to a wave keeps it*: the
+second cycle's measurement is lost, and the baseline cannot rise in a wave that merges two. *A git merge driver*: it
+lives in the solution, must be registered in every clone, the factory's included, is silent, and cannot pick the lower
+rate. *Building the second cycle again on top of the first*: a whole build to recompute one number the suite does not
+need. *Writing the baseline only on merges*: verification reads it at the cycle's base, and D-248 kept it there.
+
 ### D-255 — The judge of a stopped build is told where the build ran
 
 **Governs:** §10.6
@@ -7995,6 +8045,9 @@ plans its items before its builds fail -- one wave's planning that D-248 saved.
 ### D-252 — A run with a time limit pauses before it, the run remembers its series, and a series can be finished early
 
 **Governs:** §10.5, §10.6
+
+**Amended by D-257.** A wave waiting on a running step wakes at the wind-down as well as when the step lands, so a build
+that runs through both margins is still stopped at the last one.
 
 **Extends D-230**, whose continue needed the machine the series ran on, **D-233**, whose run lost at most the step in
 hand only when a wave closed and pushed, and **D-241**, whose ceiling ended a run with nothing to show for it.
@@ -8138,6 +8191,9 @@ the binary -- so a question about the environment names the one the build met.
 ### D-248 — A build that never reached a verdict spends no try, and the coverage baseline is never an overlap
 
 **Governs:** §10.6, §11
+
+**Amended by D-256.** A merge into a run, not only a branch brought up to one, settles a conflict in the baseline alone:
+it keeps the lower rate.
 
 **Narrows D-247**, whose take-back counted every take-out, and **D-206**, whose merged base refused any overlap.
 
