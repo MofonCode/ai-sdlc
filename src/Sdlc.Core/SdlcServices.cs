@@ -80,6 +80,7 @@ public static class SdlcServices
         services.TryAddSingleton<IAgentProcess, CliAgentProcess>();
         services.TryAddSingleton<ISuiteRunner, SolutionSuiteRunner>();
         services.TryAddSingleton<IWaveRunner, NoWaveRunner>();
+        services.TryAddSingleton<IHostFacts, LocalHostFacts>();
         services.TryAddSingleton<IBranchPolicies, CliBranchPolicies>();
 
         // Operate's store and the tracker it files into, both through the platforms' CLIs (D-89).

@@ -30,7 +30,7 @@
          had dropped every field in the file - the skill was model-invocable at runtime and
          333 tests said otherwise. A check on markup is worth only what the parser behind it
          is. -->
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
 </Project>

@@ -9,6 +9,34 @@ Why each change was made is `CONCEPT.md`'s, cited here by decision id rather tha
 number moves is in [`AGENTS.md`](AGENTS.md), under Releasing: a **minor** is where a change that can make a
 cycle block, or changes what a person or a stage writes, is announced.
 
+## 0.70
+
+**A series no longer ends on a wave that got nowhere while other work is ready, a build branch from an earlier run no
+longer stops a cycle over planning records, and the judge of a stopped build is told where it ran** (D-253, D-254,
+D-255). A real series' first wave was a blocker wave of three cycles; all three were taken out before a verdict, and
+the series ended there with 22 ready items untried. One of the three was taken out in seconds, twice, because its build
+branch from a fortnight before overlapped the wave in every planning record. And the judge described a person's Docker
+Desktop as the factory's rootless engine, and asked to rewire networking that passed on the factory. Now:
+
+- **A wave that moved nothing on** -- nothing merged, parked, stopped or opened, and only builds with no verdict taken
+  out -- leaves those cycles off the rest of the run and the series goes on to what else is ready. **The second such
+  wave in a row ends the series**, as one did before. A later run tries the left-off cycles again. The series says so
+  as a warning, and its report now carries the series' own warnings as well as its waves'.
+- **A build branch built before is merged up to the wave as before, and where the two overlap only in records under
+  `.sdlc/`, the wave's stand** -- planning documents, other cycles' records, runs' records, the coverage baseline. An
+  overlap in code, or in the build's own `deviations.md`, `evidence/` or verdict, still takes it out. **A verdict
+  judged against an intent, spec or plan the wave has replaced since is dropped**, so the build starts again from the
+  documents that stand; its code is kept.
+- **The judge's file carries a Where it ran section**: the machine, whether a pipeline ran it, and the container engine
+  `docker info` names -- Docker Desktop or Docker Engine, version, rootless or not -- or that none answered. The wave
+  skill has the judge name that environment, and ask first whether the build should run where the checks count when
+  the environment may be what stopped it.
+- YamlDotNet moves to 18.1.2, past a high-severity advisory that made restore fail.
+
+**What moving to it asks.** Nothing to write. A series may now run more waves than it did on the same list -- a work
+wave after a blocker wave that got nowhere -- and so spend more on a night it would have ended early. A cycle an earlier
+run took out over planning records alone is built on its next try.
+
 ## 0.69
 
 **A factory run pauses before its time limit, a rerun continues the same series, and a series can be finished early**

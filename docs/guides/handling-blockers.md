@@ -356,8 +356,14 @@ holds for a cycle a wave stopped in planning and carried off to its plan branch.
 it yourself. **A series gives it one more try** (D-247): its next wave takes the cycle back and
 carries on its build branch with the series' latest merged in, so a cause mended since — a test the whole wave
 tripped on — no longer holds it. Taken out a second time with a verdict, it stays out. A build stopped before any
-verdict — Docker down, a merge that would not take — spends no try (D-248), and a wave that only took out such builds
-ends the series: mend the cause and run the series again. A build whose process only ended at a step's hand-back —
+verdict — Docker down, a merge that would not take — spends no try (D-248). A wave that only took out such builds
+leaves them off the rest of the run, says so as a warning in the report, and the series goes on to what else is ready;
+the second such wave in a row ends it (D-253): mend the cause and run the series again, which tries them. A build
+branch an earlier run left is merged up to the wave before it builds, and where the two overlap only in planning
+records the wave's stand, with a verdict on documents replaced since dropped (D-254); an overlap in code or in the
+build's own deviations, evidence or verdict still takes it out, and you answer which side stands. The judge's questions
+name the machine and container engine the build ran on, read from them (D-255): when it asks whether the build should
+run where your checks count, a container cycle that failed on Docker Desktop may simply belong on the factory. A build whose process only ended at a step's hand-back —
 evidence recorded and no verdict, or a blocked verdict remediation was still working — is not a stop at all: the
 binary commits what it left in the cycle's folder and starts it again at that step, until a process changes nothing
 (D-251).

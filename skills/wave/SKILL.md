@@ -185,6 +185,12 @@ parked on what, or stopped and why.
 The file says how the cycle stopped and what its build handed back. Read it, then decide one thing: **does this cycle
 need work that no cycle covers yet, before it can pass?** (D-235)
 
+Its **Where it ran** section is the machine and the container engine the build ran on, read from them rather than
+guessed. Name that environment wherever you mention one, never another the solution also runs on. When what stopped the
+build could be the environment rather than the change -- a container it could not reach, a tool that would not start --
+your first question asks whether the build should run where the solution's checks count, before any that asks to change
+the plan.
+
 - **Yes** -- a missing prerequisite its plan assumed, or a test that comes and goes that its change did not cause
   (D-216) -- write that work as a blocker and park the cycle on it:
 

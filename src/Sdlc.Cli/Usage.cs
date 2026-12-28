@@ -225,7 +225,9 @@ internal static class Usage
                                      a wave could not plan is handed to no later wave. Under
                                      approval: none each wave also builds the series' cycles
                                      planned and never merged; one judged and taken out twice
-                                     stays out (D-247, D-248). Each event
+                                     stays out (D-247, D-248). A wave that took out only builds
+                                     with no verdict leaves them off the rest of the run and the
+                                     series goes on; the second in a row ends it (D-253). Each event
                                      goes to standard error and to .sdlc/logs/series-<id>.log in
                                      the main checkout, each WARNING and ERROR marked; on a
                                      pipeline each is raised as its annotation too. Exits non-zero
