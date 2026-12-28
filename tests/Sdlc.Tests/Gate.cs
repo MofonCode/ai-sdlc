@@ -4,6 +4,7 @@ using MofonCode.Core;
 using Sdlc.Core;
 using Sdlc.Core.Diagnostics;
 using Sdlc.Core.Init;
+using Sdlc.Core.Runs;
 
 namespace Sdlc.Tests;
 
@@ -45,6 +46,9 @@ internal sealed class Gate : IDisposable
         // Never the platform's CLI: the suite needs no network and no sign-in. Registered first, so a test
         // that substitutes its own answer wins, the way the last registration of a service always does.
         services.AddSingleton<IBranchPolicies>(new UnaskedBranchPolicies());
+
+        // Nor the machine's own Docker: a judge is told the same facts on every machine the suite runs on.
+        services.AddSingleton<IHostFacts>(new FixedHostFacts());
         substitute?.Invoke(services);
 
         return new Gate(services
@@ -69,6 +73,13 @@ internal sealed class Gate : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => provider.Dispose();
+}
+
+/// <summary>Where every test's builds ran, by default: the same facts on any machine, and no process started to find them.</summary>
+internal sealed class FixedHostFacts(string? described = null) : IHostFacts
+{
+    public Task<string> Describe(CancellationToken cancellationToken) =>
+        Task.FromResult(described ?? "## Where it ran\n\n- Machine: the suite's stand-in, a person's machine, not a pipeline.\n- Container engine: none answered.\n");
 }
 
 /// <summary>The platform as it is to a person who has not signed in, which is what every test gets by default.</summary>

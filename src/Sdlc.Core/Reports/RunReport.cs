@@ -204,10 +204,19 @@ public static class RunReport
 
         TakenOutSection(text, report, waves);
 
-        if (waves.Any(wave => wave.Alerts is { Count: > 0 }))
+        // The series' own come first -- a push that failed, a wave whose cycles it left off the rest of the run (D-253) --
+        // then each wave's.
+        IReadOnlyList<RunAlert> ownAlerts = report.Record?.Alerts ?? [];
+
+        if (ownAlerts.Count > 0 || waves.Any(wave => wave.Alerts is { Count: > 0 }))
         {
             text.Append("### Warnings and errors\n\n");
             text.Append("What went wrong while the run worked, and what it did about it (D-239).\n\n");
+
+            foreach (RunAlert alert in ownAlerts)
+            {
+                text.Append(CultureInfo.InvariantCulture, $"- {WaveReport.Line(alert)}\n");
+            }
 
             foreach (WaveRecord wave in waves)
             {

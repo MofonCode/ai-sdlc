@@ -521,8 +521,10 @@ public sealed class PublicSurfaceTests
         // evidence and the suite it runs, the wave's driver, its steps, its record, a blocker it defers to, its report, how a
         // wave is run in its own worktree, and a run's pull request.
         "Sdlc.Core.Runs.DotnetSuiteRunner",
+        "Sdlc.Core.Runs.IHostFacts",
         "Sdlc.Core.Runs.ISuiteRunner",
         "Sdlc.Core.Runs.IWaveRunner",
+        "Sdlc.Core.Runs.LocalHostFacts",
         "Sdlc.Core.Runs.MergeEvidence",
         "Sdlc.Core.Runs.MergeIntoRun",
         "Sdlc.Core.Runs.MergeIntoRun+Command",

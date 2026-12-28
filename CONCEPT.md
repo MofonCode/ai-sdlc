@@ -1911,9 +1911,14 @@ process changes nothing; a planning step that ended with an intent and no plan i
 same way. A cycle that cannot be saved is **taken out** -- its verification stayed
 blocked, its build stopped before a verdict, its merge conflicted, or the suite failed on the result -- never merged,
 its branch pushed; it is not abandoned, and a person starts a wave from it later. **A take-out says why and what to
-answer** (D-249): the binary's sentence says how it stopped, and the judge, which read what the build handed back, notes
-why in a line and the questions a person must answer before a later run can carry it through; the build's own last
-words are kept beside them. Its record, `.sdlc/waves/<id>/wave.json`, written only by the binary, holds what it took and
+answer** (D-249, D-255): the binary's sentence says how it stopped, and the judge, which read what the build handed back and
+where the build ran -- the machine and its container engine, read from them -- notes why in a line and the questions a
+person must answer before a later run can carry it through; the build's own last words are kept beside them. **A build
+branch built before takes the wave's latest first** -- a cycle parked and taken back, a build paused on another machine,
+one an earlier run left -- and **where the two overlap in records alone, the wave's stand** (D-248, D-254): the coverage
+baseline, the planning documents, other cycles' records, a run's records, never the build's own deviations, evidence
+or verdict, and never code. A verdict judged against an intent, spec or plan the wave has replaced since is dropped, so
+the build starts again from the documents that stand. Its record, `.sdlc/waves/<id>/wave.json`, written only by the binary, holds what it took and
 how each item ended where git cannot say it, and is what it hands back to whoever started it. **A run's report tells
 each cycle where it ended**: one taken out and merged later passed, with a line for what each wave before did with it,
 and one still out is named once, with how often, why, its questions and its deviations, read from its own branch.
@@ -1921,7 +1926,11 @@ and one still out is named once, with how often, why, its questions and its devi
 **A series carries waves and never reads a cycle** (D-234). It starts each wave from the series' latest, handing it
 its list as the pool; when the wave closes it merges it and tests the result -- when the series did not move, the tree
 the wave's last merge was tested on, whose run it keeps -- copies what the wave carried into its record, and starts the
-next, **until a wave finds nothing it can take**. **It asks nobody**: it suggests each successor's intent and keeps it,
+next, **until a wave finds nothing it can take**. **A wave that moved nothing on never ends it while other work is
+ready** (D-253): one that merged, parked, stopped and opened nothing, and took out only builds that never reached a
+verdict, leaves those cycles off the rest of the run -- a later run tries them again (D-248) -- and the series goes on
+to what else is ready, so a blocker wave that got nowhere never keeps it from work that waits on nothing. **The second
+such wave in a row ends it**: whatever stops them is not one cycle's. **It asks nobody**: it suggests each successor's intent and keeps it,
 leaving what it inferred marked `(inferred)` -- the one place the schema allows a mark to stay -- and plans each cycle
 with its full loop. **It takes only from its list** (D-231): everything it may take, worked out from the backlog against
 its branch and frozen when it starts, printed with its size and the waves it is forecast in; there is no wave size and
@@ -7900,6 +7909,89 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
+### D-255 — The judge of a stopped build is told where the build ran
+
+**Governs:** §10.6
+
+**Extends D-249**, whose judge read how a cycle stopped and what its build handed back, and nothing about where.
+
+**Decision.** The file a wave hands the judge of a stopped build carries a **Where it ran** section the binary reads
+from the machine, never the judge: the operating system, whether a pipeline ran it or a person's machine did, and the
+container engine `docker info` names -- Docker Desktop or Docker Engine, its version, its kind of containers, rootless
+or not -- or that none answered within twenty seconds. It is read once per process. The wave skill has the judge name
+that environment wherever it names one, and, when what stopped the build could be the environment rather than the
+change, ask first whether the build should run where the solution's checks count.
+
+**Why.** A real judge took a cycle out "on the agent's rootless Docker" when the series had run on a person's machine
+under Docker Desktop, and asked whether to rewire the cycle's networking. Run on a rootless engine like the factory's,
+the same code passed: Docker Desktop alone refused the way the tests reached a published port. The person spent an
+evening finding that out, and a steer on either question asked would have changed code that worked where it counts.
+
+**Rejected.** *Telling the judge which machine the solution's checks count on*: nothing records it, and the facts let
+the judge say what it saw without the framework guessing either. *Detecting the engine in the build's process*: the
+build is a skill, and a fact is the binary's to read. *Asking the engine each time a build stops*: the machine does not
+change under a run.
+
+### D-254 — A build branch built before takes the wave's records where the two overlap in records alone, and an outdated verdict is dropped
+
+**Governs:** §10.6
+
+**Extends D-248**, whose rule took the wave's coverage baseline when a branch built before overlapped it there alone,
+and **D-252**, which takes a pushed build branch up where it stopped rather than start it again.
+
+**Decision.** When a cycle's build branch already exists, the wave merges its latest into it before the build starts,
+as before. If that merge stops on conflicts that are **every one a record under `.sdlc/`** and **none the build's own**
+-- its `deviations.md`, its `evidence/`, its `verify.md` and that verdict's rounds -- the wave's side stands for each,
+or none where the wave removed it, and the merge is committed; the wave's log names the records. A conflict in code, or
+in the build's own records, still fails the merge, and the cycle is taken out as before. Then, **if the merge changed
+the cycle's intent, spec or plan and the branch carries a verdict**, the verdict and its rounds are removed in a commit
+of their own: they judged documents that are gone. The build's code is kept, and the build starts from the documents
+that stand.
+
+**Why.** A real series took a cycle out in thirty seconds, and the next series did it again after a person had merged
+the branch up by hand. Its build branch was from a run a fortnight before, built against a plan steered since, and it
+overlapped the wave add/add in every planning record: the cycle's intent, spec, plan and findings, another cycle's
+findings, two runs' records and the coverage baseline. Git merged every code file itself. None of those records is a
+build's to write, so there was never a choice for a person to make, and the judge's three questions all asked which
+side stood. The branch also carried a verdict on the old plan, and the build's restart reads a verdict's outcome
+without asking what it judged, so left standing it would have named remediating findings against a plan that is gone,
+or nothing at all.
+
+**Rejected.** *Starting the build again from the wave whenever the plan has changed*: it throws away code a build
+paid for, and D-252 resumes a pushed branch on purpose. *Deleting a branch an earlier run left*: irreversible, and a
+person's call. *Taking the wave's side for every conflict under `.sdlc/`*: the build's deviations, evidence and verdict
+are its own record of what it did; choosing for it would lose them unseen. *Leaving an outdated verdict for the
+playbook to notice*: the restart reads the outcome alone, and a status that names remediate is acted on.
+
+### D-253 — A wave that moved nothing on leaves its cycles off the rest of the run, and the series goes on
+
+**Governs:** §10.6
+
+**Narrows D-248**, whose series ended at the first wave that merged, parked, stopped and opened nothing and took out
+only builds with no verdict.
+
+**Decision.** Such a wave no longer ends the series by itself. The cycles it took out are **left off the rest of the
+run** -- even one with nothing to ask, which D-250 would otherwise try again straight away -- and the series goes on
+to the next wave, which takes what else is ready. **The second such wave in a row ends the series**, as D-248's did.
+What is left off is kept for the run alone, not in the series' record, so a later run tries those cycles again, as
+D-248 promised. The series says so as a warning, kept in its record, naming the cycles, and its report carries its own
+warnings beside its waves'.
+
+**Why.** A real series' first wave was a blocker wave of three cycles, the ones everything else waited on, and all
+three were taken out before a verdict: two by a container engine on the machine that ran it, one by a merge. D-248's
+stop ended the series there, and the 22 items the next wave would have taken -- all ready, none waiting on the three --
+were never tried. The three had come with questions, so D-250 would already have kept them off that wave; the stop
+ended the series before the rule that would have carried it on was ever reached. D-248 was written against a host
+that would run nothing, and a blocker wave that got nowhere is not evidence of that: the work wave after it is.
+
+**Rejected.** *Removing the stop*: D-248's host stands -- Docker gone at night, every build failing at once -- and
+without it the series would plan and fail its whole list. *Probing the toolchain before a work wave*: D-248 rejected
+reading the host's health from anything but a verdict on the branch. *Keeping what is left off in the series' record*:
+a series run again, or continued after a pause, would never try those cycles again, and the cause may be mended.
+*Ending only after a work wave*: a blocker wave and a work wave can both fail for the host's reason, and two in a row is
+the same evidence whichever kind they were. *The cost it accepts*: on a host that will run nothing, the second wave
+plans its items before its builds fail -- one wave's planning that D-248 saved.
+
 ### D-252 — A run with a time limit pauses before it, the run remembers its series, and a series can be finished early
 
 **Governs:** §10.5, §10.6
@@ -8040,6 +8132,9 @@ are buried in it; the judge already reads it to decide whether to park the cycle
 folder*: it would ride into the run's pull request and outlive the take-out it explains. *Parsing the judge's last
 line*: a command whose input the binary checks is the one shape a process cannot word differently.
 
+**Amended by D-255.** The judge is also told where the build ran -- the machine and its container engine, read by
+the binary -- so a question about the environment names the one the build met.
+
 ### D-248 — A build that never reached a verdict spends no try, and the coverage baseline is never an overlap
 
 **Governs:** §10.6, §11
@@ -8065,6 +8160,12 @@ sides had moved the baseline. That refusal would have met every later build of t
 whose own merge conflicts would stop the whole wave each time. *Reading the build's words for "Docker"*: a verdict on
 the branch is the one fact a build cannot word differently. *Leaving the baseline out of the measured change*: verify
 reads it there, so it is settled instead, the same way on every clone.
+
+**Amended by D-253.** A wave that made no progress no longer ends the series by itself: its cycles are left off the
+rest of the run and the series goes on; the second such wave in a row ends it.
+
+**Amended by D-254.** The overlap a branch built before takes the wave's side in is every record under `.sdlc/` but
+the build's own, not the coverage baseline alone.
 
 ### D-247 — A series carries its planned cycles into its next wave, and takes a cycle back once
 

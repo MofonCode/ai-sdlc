@@ -283,6 +283,90 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_judge_of_a_stop_is_told_where_the_build_ran()
+    {
+        // A real judge called a person's Docker Desktop "the agent's rootless Docker" and asked how to rewire networking
+        // that already passed on the factory: it is told the machine and the engine rather than left to guess.
+        using var scratch = Scratch.Create("wave/" + Run, approval: "none");
+        scratch.Wave(First);
+        var processes = new Processes(blocked: First, noVerdict: true, noteWhy: "Its cache could not be reached.");
+        const string Facts = "## Where it ran\n\n- Machine: Windows, a person's machine, not a pipeline.\n- Container engine: Docker Desktop 28.5.1, on Docker Desktop (linux containers), not rootless.\n";
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<ISuiteRunner>(new Suite());
+            services.AddSingleton<IAgentProcess>(processes);
+            services.AddSingleton<IHostFacts>(new FixedHostFacts(Facts));
+        });
+
+        Result<RunWave.Response> ran = await gate.Send<RunWave.Command, RunWave.Response>(new RunWave.Command(Run, "/plugin"));
+
+        Assert.IsTrue(ran.IsSuccess, string.Join("; ", ran.Errors.Select(e => e.Message)));
+        StringAssert.Contains(processes.Stops.Single(), Facts);
+    }
+
+    [TestMethod]
+    [DataRow("Docker Desktop|28.5.1|linux|[\"name=seccomp,profile=builtin\"]", "Docker Desktop 28.5.1, on Docker Desktop (linux containers), not rootless.")]
+    [DataRow("Ubuntu 24.04.5 LTS|29.1.0|linux|[\"name=seccomp,profile=builtin\",\"name=rootless\",\"name=cgroupns\"]", "Docker Engine 29.1.0, on Ubuntu 24.04.5 LTS (linux containers), rootless.")]
+    [DataRow("something else", "`docker info` answered `something else`.")]
+    public void The_engine_is_described_from_docker_info_desktop_or_engine_and_rootless_or_not(string info, string described) =>
+        Assert.AreEqual(described, LocalHostFacts.Described(info));
+
+    [TestMethod]
+    public async Task A_build_branch_an_earlier_run_left_takes_the_waves_planning_records_keeps_its_code_and_drops_its_stale_verdict()
+    {
+        // A real series took a cycle out in seconds, twice: its build branch, from a run before its plan was steered,
+        // overlapped the wave in every planning record, and only there (D-254).
+        using var scratch = Scratch.Create("wave/" + Run);
+        StaleBuild(scratch, First, ("src/Old" + First + ".cs", "// kept\n"), (".sdlc/cycles/" + First + "/plan.md", "# the plan before it was steered\n"), (".sdlc/cycles/" + Second + "/findings/intent.json", "{\"old\":true}\n"));
+        scratch.Commit(".sdlc/cycles/" + Second + "/findings/intent.json", "{\"new\":true}\n");
+        scratch.Wave(First);
+        var processes = new Processes();
+
+        RunWave.Response ran = await RunTheWave(scratch, processes);
+
+        Assert.AreEqual(RunWave.MergedState, ran.Items.Single().State, string.Join("; ", ran.Record.TakenOut.Select(t => t.Cycle + ": " + t.Reason)));
+        string build = "cycle/" + First + "/build-unattended";
+        Assert.AreEqual("# plan\n", scratch.Git("show " + build + ":.sdlc/cycles/" + First + "/plan.md"), "The wave's steered plan stands.");
+        Assert.AreEqual("{\"new\":true}\n", scratch.Git("show " + build + ":.sdlc/cycles/" + Second + "/findings/intent.json"), "So does every other record the wave holds.");
+        Assert.AreEqual("// kept\n", scratch.Git("show " + build + ":src/Old" + First + ".cs"), "The earlier build's code is kept, for the build to reconcile with the plan.");
+        StringAssert.Contains(scratch.Git("log --format=%s " + build), "drop the verdict judged against documents the wave has replaced", "A verdict on the old plan never names the build's next step.");
+    }
+
+    [TestMethod]
+    public async Task A_build_branch_that_overlaps_the_wave_in_its_own_deviations_or_in_code_is_still_taken_out()
+    {
+        using var scratch = Scratch.Create("wave/" + Run);
+        StaleBuild(scratch, First, (".sdlc/cycles/" + First + "/deviations.md", "# the build's own\n"));
+        StaleBuild(scratch, Second, ("src/Shared.cs", "// the build's\n"));
+        scratch.Commit(".sdlc/cycles/" + First + "/deviations.md", "# another\n");
+        scratch.Commit("src/Shared.cs", "// the wave's\n");
+        scratch.Wave(First, Second);
+
+        RunWave.Response ran = await RunTheWave(scratch, new Processes());
+
+        CollectionAssert.AreEquivalent(new[] { First, Second }, ran.Record.TakenOut.Select(taken => taken.Cycle).ToArray(), "Neither the build's own records nor its code are ever chosen for it.");
+        Assert.IsTrue(ran.Record.TakenOut.All(taken => taken.Reason.Contains("cannot take", StringComparison.Ordinal)), string.Join("; ", ran.Record.TakenOut.Select(t => t.Reason)));
+    }
+
+    /// <summary>A build branch an earlier run left, cut from where the wave started: its files, and a verdict that did not pass.</summary>
+    private static void StaleBuild(Scratch scratch, string id, params (string Path, string Content)[] files)
+    {
+        string wave = scratch.Git("branch --show-current").Trim();
+        scratch.Git("switch -c cycle/" + id + "/build-unattended");
+
+        foreach ((string path, string content) in files)
+        {
+            Scratch.Write(scratch.Root, path, content);
+        }
+
+        Scratch.Write(scratch.Root, ".sdlc/cycles/" + id + "/verify.md", Verify("fail"));
+        scratch.Git("add -A");
+        scratch.Git("commit -m \"Build " + id + " in an earlier run\"");
+        scratch.Git("switch " + wave);
+    }
+
+    [TestMethod]
     public async Task A_wave_that_finds_a_blocker_parks_what_it_holds_up_finishes_what_runs_and_releases_the_rest()
     {
         using var scratch = Scratch.Create("wave/" + Run, approval: "none");
@@ -827,10 +911,63 @@ public sealed class RunMergeTests
         {
             Result<DriveSeries.Response> driven = await gate.Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(Run, "/plugin"));
             Assert.IsTrue(driven.IsSuccess, string.Join("; ", driven.Errors.Select(e => e.Message)));
-            Assert.AreEqual(run, waves.Pools.Count, "A wave that judged nothing moved nothing on: the series ends rather than take it back again.");
-        }
 
-        CollectionAssert.Contains(waves.Pools[2].ToList(), First, "Taken out twice, never judged: run again once what stopped it is mended, it is tried again.");
+            // Each run: the wave that judged nothing, then one that finds the cycle left off and nothing else to take.
+            Assert.AreEqual(run * 2, waves.Pools.Count, "A wave that judged nothing moved nothing on: the run never takes it back again.");
+            CollectionAssert.Contains(waves.Pools[^2].ToList(), First, "Run again once what stopped it is mended, it is tried again.");
+            CollectionAssert.DoesNotContain(waves.Pools[^1].ToList(), First, "Left off the rest of the run that took it out unjudged (D-253).");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_wave_that_moved_nothing_on_leaves_its_cycles_off_and_the_series_goes_on_to_what_else_is_ready()
+    {
+        // A real series' blocker wave took out its three cycles unjudged and ended there, never taking 22 ready items.
+        using var scratch = Scratch.Create("series/" + Run);
+        SeriesRecord series = SeriesRecord.Start(Run, DateTimeOffset.UnixEpoch, ApprovalRequirement.None)
+            .WithScope([new SeriesScopeItem(SeriesItemKind.Planned, First, 1), new SeriesScopeItem(SeriesItemKind.Planned, Second, 2)]);
+        scratch.Commit(SeriesRecord.RelativeDirectory(Run) + "/" + SeriesRecord.FileName, series.Write());
+        var waves = new OneAtATimeWaves(passing: [Second]);
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<IWaveRunner>(waves);
+            services.AddSingleton<IAgentProcess>(new Processes());
+            services.AddSingleton<ISuiteRunner>(new Suite());
+        });
+
+        Result<DriveSeries.Response> driven = await gate.Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(Run, "/plugin"));
+
+        Assert.IsTrue(driven.IsSuccess, string.Join("; ", driven.Errors.Select(e => e.Message)));
+        Assert.AreEqual(3, waves.Pools.Count, "The wave that got nowhere, the one that merged, and one that found nothing more.");
+        CollectionAssert.DoesNotContain(waves.Pools[1].ToList(), First, "Its cycle is left off the rest of the run.");
+        CollectionAssert.Contains(waves.Pools[1].ToList(), Second, "The series goes on to what else is ready.");
+        RunAlert alert = driven.Value.Record.Alerts!.Single();
+        Assert.AreEqual(RunEventLevel.Warning, alert.Level);
+        StringAssert.Contains(alert.Message, First, "The report names what was left off, so its absence never reads as never listed.");
+    }
+
+    [TestMethod]
+    public async Task Two_waves_in_a_row_that_moved_nothing_on_end_the_series()
+    {
+        // The host D-248 met: Docker gone, every build stops at once. The series must still end, not grind its list.
+        using var scratch = Scratch.Create("series/" + Run);
+        SeriesRecord series = SeriesRecord.Start(Run, DateTimeOffset.UnixEpoch, ApprovalRequirement.None)
+            .WithScope([new SeriesScopeItem(SeriesItemKind.Planned, First, 1), new SeriesScopeItem(SeriesItemKind.Planned, Second, 2), new SeriesScopeItem(SeriesItemKind.Planned, Third, 3)]);
+        scratch.Commit(SeriesRecord.RelativeDirectory(Run) + "/" + SeriesRecord.FileName, series.Write());
+        var waves = new OneAtATimeWaves(passing: []);
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<IWaveRunner>(waves);
+            services.AddSingleton<IAgentProcess>(new Processes());
+            services.AddSingleton<ISuiteRunner>(new Suite());
+        });
+
+        Result<DriveSeries.Response> driven = await gate.Send<DriveSeries.Command, DriveSeries.Response>(new DriveSeries.Command(Run, "/plugin"));
+
+        Assert.IsTrue(driven.IsSuccess, string.Join("; ", driven.Errors.Select(e => e.Message)));
+        Assert.AreEqual(2, waves.Pools.Count, "The second wave in a row that judged nothing ends it, with the third item never started.");
     }
 
     private static async Task<MergeIntoRun.Response> Merge(Scratch scratch, Suite? suite, string cycle)
@@ -902,6 +1039,7 @@ public sealed class RunMergeTests
     private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null, bool stopAtEvidence = false, bool verdictUncommitted = false, bool blockedThenPass = false, bool blockedThenIdle = false, bool planOnRestart = false) : IAgentProcess
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> prompts = new();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> stops = new();
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> started = new();
         private int running;
         private int most;
@@ -913,10 +1051,19 @@ public sealed class RunMergeTests
 
         public IReadOnlyList<string> Prompts => [.. prompts];
 
+        /// <summary>What each judge of a stop was handed to read.</summary>
+        public IReadOnlyList<string> Stops => [.. stops];
+
         public async Task<AgentExit> Run(AgentLaunch launch, CancellationToken cancellationToken)
         {
             string prompt = launch.Arguments[launch.Arguments.ToList().IndexOf("-p") + 1];
             prompts.Enqueue(prompt);
+
+            if (prompt.Contains("--step stops", StringComparison.Ordinal))
+            {
+                int from = prompt.IndexOf("--stops \"", StringComparison.Ordinal) + "--stops \"".Length;
+                stops.Enqueue(await File.ReadAllTextAsync(prompt[from..prompt.IndexOf('"', from)], cancellationToken));
+            }
 
             // A judge that leaves the cycle to be taken out writes the note the wave named, as sdlc wave note does.
             if (prompt.Contains("--step stops", StringComparison.Ordinal) && noteWhy is not null)
@@ -1211,6 +1358,43 @@ public sealed class RunMergeTests
             Scratch.Run(worktree, "commit --allow-empty -m \"Wave\"");
 
             return Result.Ok(new RunWave.Response(record, [.. items.Select(item => new RunWave.ItemState(item.Ref, item.Ref, SeriesStatus.TakenOutState))]));
+        }
+    }
+
+    /// <summary>
+    /// A wave that takes one cycle from its pool it has not taken before: merged when it is named as passing, else taken
+    /// out with no verdict on its branch, as a build that never reached verification is. Nothing new left, it takes nothing.
+    /// </summary>
+    private sealed class OneAtATimeWaves(IReadOnlyCollection<string> passing) : IWaveRunner
+    {
+        private readonly HashSet<string> taken = new(StringComparer.Ordinal);
+
+        public List<IReadOnlyList<string>> Pools { get; } = [];
+
+        public async Task<Result<RunWave.Response>> Run(string worktree, RunWave.Command command, CancellationToken cancellationToken)
+        {
+            Pools.Add(command.Pool ?? []);
+
+            if (Pools.Count > 5)
+            {
+                return Result.Fail<RunWave.Response>("The series kept starting waves.");
+            }
+
+            string? next = (command.Pool ?? []).FirstOrDefault(key => CycleId.TryParse(key, out _) && taken.Add(key));
+            List<SeriesItem> items = next is null ? [] : [new SeriesItem(SeriesItemKind.Planned, next, next)];
+            bool passes = next is not null && passing.Contains(next);
+            WaveRecord record = WaveRecord.Start(command.Id) with
+            {
+                Closed = DateTimeOffset.UnixEpoch,
+                Items = items,
+                TakenOut = passes ? [] : [.. items.Select(item => new TakenOut(item.Ref, "Cycle's build stopped before its verification.", "cycle/" + item.Ref + "/build-unattended", Pushed: false))],
+            };
+
+            await record.Write(worktree, cancellationToken);
+            Scratch.Run(worktree, "add -A");
+            Scratch.Run(worktree, "commit --allow-empty -m \"Wave\"");
+
+            return Result.Ok(new RunWave.Response(record, [.. items.Select(item => new RunWave.ItemState(item.Ref, item.Ref, passes ? RunWave.MergedState : SeriesStatus.TakenOutState))]));
         }
     }
 

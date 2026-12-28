@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MofonCode.Core;
 using Sdlc.Core.Artifacts;
 using Sdlc.Core.Cycles;
+using Sdlc.Core.Deviations;
 using Sdlc.Core.Evidence;
 using Sdlc.Core.Git;
 using Sdlc.Core.Series;
@@ -220,7 +221,7 @@ public static class RunWave
             ]);
     }
 
-    private sealed class Handler(SolutionRoot solution, Mediator mediator, IRepository repository, TimeProvider clock) : IRequestHandler<Command, Response>
+    private sealed class Handler(SolutionRoot solution, Mediator mediator, IRepository repository, TimeProvider clock, IHostFacts host) : IRequestHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken cancellationToken)
         {
@@ -1064,6 +1065,10 @@ public static class RunWave
                     text.AppendLine(said.Trim());
                 }
 
+                // Where it ran, read rather than guessed, so a question about the environment names the one it was.
+                text.AppendLine();
+                text.Append(await host.Describe(cancellationToken).ConfigureAwait(false));
+
                 await File.WriteAllTextAsync(file, text.ToString(), cancellationToken).ConfigureAwait(false);
                 request.Progress.Info("Judging what stopped cycle " + cycle + ".");
 
@@ -1194,7 +1199,7 @@ public static class RunWave
             // A cycle that passed on its branch before the wave stopped is merged as it stands, never built again.
             if (!(repository.RefExists(root, build) && Passed(root, build, verify)))
             {
-                Result<string> place = await Open(root, branch, build, id, cancellationToken).ConfigureAwait(false);
+                Result<string> place = await Open(root, branch, build, id, progress, cancellationToken).ConfigureAwait(false);
 
                 if (place.IsFailed)
                 {
@@ -1291,7 +1296,7 @@ public static class RunWave
         }
 
         /// <summary>The cycle's worktree, opened from the wave's latest, or found and brought up to it.</summary>
-        private async Task<Result<string>> Open(string root, string branch, string build, CycleId id, CancellationToken cancellationToken)
+        private async Task<Result<string>> Open(string root, string branch, string build, CycleId id, IProgress<RunEvent>? progress, CancellationToken cancellationToken)
         {
             string place = Path.GetFullPath(Path.Combine(root, BuildRun.WorktreePath(root, id)));
 
@@ -1318,18 +1323,35 @@ public static class RunWave
                 }
             }
 
-            // A branch built before -- a cycle parked and taken back, or a build the wave stopped partway through -- takes
-            // the wave's latest first, so what it builds on includes everything merged since.
+            // A branch built before -- a cycle parked and taken back, a build the wave stopped partway through, or one an
+            // earlier run left -- takes the wave's latest first, so what it builds on includes everything merged since.
+            string? before = repository.CommitOf(place, "HEAD");
             (int caught, string caughtSaid) = await LongProcess.Git(place, cancellationToken, "merge", "--no-edit", branch).ConfigureAwait(false);
 
-            // Every build carries the coverage baseline forward, so a branch built before always overlaps the wave in it.
-            // It is not the cycle's work, and its evidence writes it again: the wave's stands (D-248).
-            if (caught != 0 && await OnlyTheBaseline(place, cancellationToken).ConfigureAwait(false))
+            // Every build carries the coverage baseline forward, so a branch built before always overlaps the wave in it
+            // (D-248); and a branch an earlier run left overlaps it in every planning record since (D-254). None of them is
+            // the build's to write, so the wave's stands. The build's own records and its code are never chosen for it.
+            if (caught != 0 && await RecordsOnly(place, id, cancellationToken).ConfigureAwait(false) is { Count: > 0 } records)
             {
-                string baseline = Cycle.SdlcDirectoryName + "/" + Coverage.BaselineFileName;
-                await LongProcess.Git(place, cancellationToken, "checkout", "--theirs", "--", baseline).ConfigureAwait(false);
-                await LongProcess.Git(place, cancellationToken, "add", "--", baseline).ConfigureAwait(false);
+                foreach (string record in records)
+                {
+                    // The wave's copy, or none where the wave removed it.
+                    if ((await LongProcess.Git(place, cancellationToken, "checkout", "--theirs", "--", record).ConfigureAwait(false)).Code == 0)
+                    {
+                        await LongProcess.Git(place, cancellationToken, "add", "--", record).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await LongProcess.Git(place, cancellationToken, "rm", "-q", "--", record).ConfigureAwait(false);
+                    }
+                }
+
                 (caught, caughtSaid) = await LongProcess.Git(place, cancellationToken, "commit", "--no-edit").ConfigureAwait(false);
+
+                if (caught == 0 && records.Any(record => !string.Equals(record, Cycle.SdlcDirectoryName + "/" + Coverage.BaselineFileName, StringComparison.Ordinal)))
+                {
+                    progress.Info(string.Create(CultureInfo.InvariantCulture, $"Cycle {id}'s branch {build} took {branch}'s planning records over its own: {string.Join(", ", records)}."));
+                }
             }
 
             if (caught != 0)
@@ -1338,16 +1360,63 @@ public static class RunWave
                 return Result.Fail<string>(string.Create(CultureInfo.InvariantCulture, $"Cycle {id}'s branch cannot take {branch}'s latest: {caughtSaid.Trim()}"));
             }
 
+            await DropStaleVerdict(place, id, before, progress, cancellationToken).ConfigureAwait(false);
             return Result.Ok(place);
         }
 
-        /// <summary>Whether a merge stopped in a worktree conflicts in the coverage baseline and nothing else.</summary>
-        private static async Task<bool> OnlyTheBaseline(string place, CancellationToken cancellationToken)
+        /// <summary>
+        /// The paths a merge stopped in a worktree conflicts in, when every one is a record under <c>.sdlc/</c> that is not
+        /// the cycle's build's own -- its deviations, evidence and verdict -- or none when any is code or the build's own.
+        /// </summary>
+        private static async Task<IReadOnlyList<string>> RecordsOnly(string place, CycleId id, CancellationToken cancellationToken)
         {
             (int listed, string said) = await LongProcess.Git(place, cancellationToken, "diff", "--name-only", "--diff-filter=U").ConfigureAwait(false);
             string[] conflicted = said.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-            return listed == 0 && conflicted is [var only] && string.Equals(only, Cycle.SdlcDirectoryName + "/" + Coverage.BaselineFileName, StringComparison.Ordinal);
+            return listed == 0 && conflicted.Length > 0 && conflicted.All(path => path.StartsWith(Cycle.SdlcDirectoryName + "/", StringComparison.Ordinal) && !BuildsOwn(id, path))
+                ? conflicted
+                : [];
+        }
+
+        /// <summary>Whether a path is what a cycle's build writes itself: its deviations, its evidence, its verdict and that verdict's rounds.</summary>
+        private static bool BuildsOwn(CycleId id, string path)
+        {
+            string folder = string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, id.ToString()) + "/";
+
+            return path.StartsWith(folder, StringComparison.Ordinal)
+                && path[folder.Length..] is var own
+                && (own == DeviationsFile.FileName || own.StartsWith("evidence/", StringComparison.Ordinal) || VerdictPaths().Contains(own));
+        }
+
+        /// <summary>The verdict and its rounds, relative to the cycle's folder.</summary>
+        private static string[] VerdictPaths() =>
+            [Cycle.FileNameOf(ArtifactKind.Verify), "findings/" + Path.GetFileNameWithoutExtension(Cycle.FileNameOf(ArtifactKind.Verify)) + ".json"];
+
+        /// <summary>
+        /// Removes a verdict judged against documents the wave's latest replaced (D-254): it judges a plan that is gone, and
+        /// left standing it names the build's next step -- remediate a finding against the old plan, or nothing at all.
+        /// </summary>
+        private static async Task DropStaleVerdict(string place, CycleId id, string? before, IProgress<RunEvent>? progress, CancellationToken cancellationToken)
+        {
+            string folder = string.Join('/', Cycle.SdlcDirectoryName, Cycle.CyclesDirectoryName, id.ToString());
+            string[] verdict = [.. VerdictPaths().Select(path => folder + "/" + path).Where(path => File.Exists(Path.Combine(place, path)))];
+
+            if (before is null || verdict.Length == 0)
+            {
+                return;
+            }
+
+            string[] documents = [.. new[] { ArtifactKind.Intent, ArtifactKind.Spec, ArtifactKind.Plan }.Select(kind => folder + "/" + Cycle.FileNameOf(kind))];
+            (int compared, string changed) = await LongProcess.Git(place, cancellationToken, ["diff", "--name-only", before, "HEAD", "--", .. documents]).ConfigureAwait(false);
+
+            if (compared != 0 || string.IsNullOrWhiteSpace(changed))
+            {
+                return;
+            }
+
+            await LongProcess.Git(place, cancellationToken, ["rm", "-q", "--", .. verdict]).ConfigureAwait(false);
+            await LongProcess.Git(place, cancellationToken, "commit", "-q", "-m", id + ": drop the verdict judged against documents the wave has replaced").ConfigureAwait(false);
+            progress.Info(string.Create(CultureInfo.InvariantCulture, $"Cycle {id}'s earlier verdict judged documents the wave has replaced since, so it was dropped and the build starts again from them."));
         }
 
         private bool Passed(string root, string build, string verify) =>

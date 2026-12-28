@@ -24,7 +24,8 @@ namespace Sdlc.Core.Series;
 /// while a wave runs, so merging the wave lands exactly the tree the wave's last merge was tested on, and that run is kept
 /// as the series' own. Had the branch moved, the merge is tested as any merge is.</para>
 /// <para><strong>It stops when nothing on its list can be worked unattended</strong>: a wave that takes nothing, or
-/// that settles nothing, ends it. A wave stopped partway -- a usage limit, a process killed -- is picked up where it
+/// the second wave in a row that settles nothing, ends it. One that settles nothing leaves its cycles off the rest of the
+/// run, so a blocker wave that got nowhere never keeps the series from the work that waits on nothing (D-253). A wave stopped partway -- a usage limit, a process killed -- is picked up where it
 /// stopped the next time it runs.</para>
 /// <para><strong>An item stops once in a series</strong> (D-239). One a wave could not plan waits for a person, so it
 /// leaves the pool every later wave is handed. Otherwise each wave takes it again, stops it again and counts that as
@@ -93,6 +94,11 @@ public static class DriveSeries
                 await Write(record, Said($"Series {request.Id}: taken up after its pause"), cancellationToken).ConfigureAwait(false);
             }
 
+            // The cycles a wave that moved nothing on took out: left off the rest of this run, so the series goes on to what
+            // else is ready rather than ending or taking them straight back; a later run tries them again (D-253).
+            HashSet<string> leftOff = new(StringComparer.Ordinal);
+            bool stalled = false;
+
             for (int started = 0; started < MostWaves; started++)
             {
                 if (record.Waves.Count == 0 || record.Waves[^1] is not { Done: null, Wave: not null })
@@ -137,7 +143,7 @@ public static class DriveSeries
                 // waves go on to what is ready (D-250).
                 List<LeftOut.Standing> waiting = [.. (await LeftOut.Find(root, repository, cancellationToken).ConfigureAwait(false)).Where(standing => !standing.Ready)];
                 HashSet<string> asked = new(waiting.Select(standing => standing.Cycle.ToString()), StringComparer.Ordinal);
-                IReadOnlyList<string> pool = [.. record.Pool(await Blockers(branch, cancellationToken).ConfigureAwait(false), record.Cycles.Select(cycle => cycle.ToString())).Where(key => !stopped.Contains(key) && !spent.Contains(key) && !asked.Contains(key))];
+                IReadOnlyList<string> pool = [.. record.Pool(await Blockers(branch, cancellationToken).ConfigureAwait(false), record.Cycles.Select(cycle => cycle.ToString())).Where(key => !stopped.Contains(key) && !spent.Contains(key) && !asked.Contains(key) && !leftOff.Contains(key))];
 
                 if (stopped.Count > 0)
                 {
@@ -198,11 +204,26 @@ public static class DriveSeries
                     break;
                 }
 
-                if (!Progressed(ran.Value, root))
+                if (Progressed(ran.Value, root))
                 {
-                    request.Progress.Info(Said($"Wave {wave.Number} merged nothing and settled nothing, so nothing more can be worked unattended."));
+                    stalled = false;
+                    continue;
+                }
+
+                // Two in a row moved nothing on: whatever stops them is not one cycle's, so the series ends (D-248).
+                if (stalled)
+                {
+                    request.Progress.Info(Said($"Wave {wave.Number} merged nothing and settled nothing either, the second in a row, so nothing more can be worked unattended."));
                     break;
                 }
+
+                stalled = true;
+                leftOff.UnionWith(ran.Value.Record.TakenOut.Select(taken => taken.Cycle));
+                record = await Alerted(
+                    record,
+                    Said($"Wave {wave.Number} merged nothing and settled nothing. Its cycles are left off the rest of this run -- {string.Join(", ", ran.Value.Record.TakenOut.Select(taken => taken.Cycle).Distinct(StringComparer.Ordinal))} -- and the series goes on to what else is ready; a later run tries them again."),
+                    request,
+                    cancellationToken).ConfigureAwait(false);
             }
 
             request.Progress.Info("Opening the series' pull request.");
@@ -266,8 +287,9 @@ public static class DriveSeries
 
         /// <summary>
         /// Whether a wave moved anything on: merged or parked a cycle, settled why something cannot go on, or took out a
-        /// cycle its build judged. A wave that only took out builds that never reached a verdict -- every one stopped on a
-        /// toolchain that would not run -- did not, and the series ends there rather than take them back again (D-248).
+        /// cycle its build judged. A wave that only took out builds that never reached a verdict did not (D-248): its
+        /// cycles are left off the rest of the run and the series goes on to what else is ready, and a second such wave in
+        /// a row -- a toolchain that will run nothing -- ends it (D-253).
         /// </summary>
         private bool Progressed(RunWave.Response ran, string root) =>
             ran.Merged > 0
@@ -321,6 +343,15 @@ public static class DriveSeries
             record = record.WithAlert(new RunAlert(clock.GetUtcNow(), RunEventLevel.Warning, message));
             await Write(record, Said($"Series {record.Id}: warning"), cancellationToken).ConfigureAwait(false);
             await RunGit.TryPush(solution.Path, branch, cancellationToken).ConfigureAwait(false);
+            return record;
+        }
+
+        /// <summary>Tells a warning of the series' own and keeps it in its record, so its report says it too (D-239).</summary>
+        private async Task<SeriesRecord> Alerted(SeriesRecord record, string message, Command request, CancellationToken cancellationToken)
+        {
+            request.Progress.Warning(message);
+            record = record.WithAlert(new RunAlert(clock.GetUtcNow(), RunEventLevel.Warning, message));
+            await Write(record, Said($"Series {record.Id}: warning"), cancellationToken).ConfigureAwait(false);
             return record;
         }
 
