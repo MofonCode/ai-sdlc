@@ -1947,7 +1947,8 @@ it finishes, each wave pushed, a build starts at the step its cycle's status nam
 request says so, however its last process exited (D-233). **A run that stops is continued, never restarted**: running it
 again picks up the wave it stopped in (D-230), on any machine, its worktree and branches taken from the remote when the
 machine has none. **A run with a time limit pauses before it rather than fail**: nothing new starts 45 minutes before
-it, what runs is stopped and pushed 10 minutes before it, and the series stays open, one at a time, until it is
+it, what runs is stopped and pushed 10 minutes before it -- a wave waiting on a build looks at the clock at both
+times, not only when a step lands (D-257) -- and the series stays open, one at a time, until it is
 continued or **finished** -- its open wave closed where it stands and its pull request opened for what it has, the rest
 left for the next series (D-252). The series' record, `.sdlc/series/<id>/series.json`, is written only by
 the binary and says which waves it started and what each carried; membership in a series lives there and nowhere else.
@@ -7910,6 +7911,26 @@ nobody agreed to govern -- produces drafts on a local branch, which bind nothing
 reach nobody without a pull request. It added a condition, a directory walk and a word list of ways to change
 directory, to guard a commit a person still reviews.
 
+### D-257 — A wave waiting on a build wakes at the run's wind-down
+
+**Governs:** §10.6
+
+**Amends D-252**, whose margins were checked only when a step landed.
+
+**Decision.** While a step runs, a wave waits for the first of three things: a step landing, the host coming back from
+a usage limit, and the run's wind-down, forty-five minutes before its limit. Waking at the wind-down, it starts nothing
+more and waits for what runs until the last margin, ten minutes before the limit, where it stops each step, pushes what
+each committed and pauses, as D-252 states.
+
+**Why.** A real factory run was killed at its six-hour limit with a build in hand and no pull request. Its last wave
+started an hour before the limit, before the wind-down, and its one build was still working at the end. The wave
+checked the clock only at the top of its loop, and the loop waited on that build with no timer until it was already
+winding down, so it never heard either margin. Any build longer than the forty-five minutes left met it.
+
+**Rejected.** *Checking the clock on a fixed beat*: it wakes the wave for nothing, and the wind-down is a time known
+when the wave starts. *Giving every build its own deadline*: stopping steps is the wave's, which pushes what each
+committed and records the pause in one place.
+
 ### D-256 — A merge into a run that meets only in the coverage baseline keeps the lower rate and goes on
 
 **Governs:** §10.6, §11
@@ -8024,6 +8045,9 @@ plans its items before its builds fail -- one wave's planning that D-248 saved.
 ### D-252 — A run with a time limit pauses before it, the run remembers its series, and a series can be finished early
 
 **Governs:** §10.5, §10.6
+
+**Amended by D-257.** A wave waiting on a running step wakes at the wind-down as well as when the step lands, so a build
+that runs through both margins is still stopped at the last one.
 
 **Extends D-230**, whose continue needed the machine the series ran on, **D-233**, whose run lost at most the step in
 hand only when a wave closed and pushed, and **D-241**, whose ceiling ended a run with nothing to show for it.

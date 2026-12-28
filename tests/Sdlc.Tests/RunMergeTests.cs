@@ -833,6 +833,37 @@ public sealed class RunMergeTests
     }
 
     [TestMethod]
+    public async Task A_build_running_through_the_runs_wind_down_is_stopped_at_the_last_margin_and_the_wave_pauses()
+    {
+        // A real factory run was killed at its limit with a build in hand: the wave started before the wind-down and only
+        // looked at the clock when a step landed, and its one build ran past the end (D-257).
+        using var scratch = Scratch.Create("wave/" + Run);
+        scratch.Wave(First);
+        var processes = new Processes(hangs: First);
+        var clock = new SkippingClock(processes.Building);
+        List<RunEvent> heard = [];
+
+        using var gate = Gate.For(scratch.Root, services =>
+        {
+            services.AddSingleton<ISuiteRunner>(new Suite());
+            services.AddSingleton<IAgentProcess>(processes);
+            services.AddSingleton<TimeProvider>(clock);
+        });
+
+        Task<Result<RunWave.Response>> running = gate.Send<RunWave.Command, RunWave.Response>(
+            new RunWave.Command(Run, "/plugin", null, null, new Heard(heard), Until: clock.GetUtcNow().AddHours(6)));
+        Assert.AreSame(running, await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(60))), "The wave never heard the time limit while its build ran.");
+        Result<RunWave.Response> ran = await running;
+
+        Assert.IsTrue(ran.IsSuccess, string.Join("; ", ran.Errors.Select(e => e.Message)));
+        Assert.AreEqual(1, processes.Builds, "The build started before the wind-down.");
+        Assert.IsNotNull(ran.Value.Record.Paused, "Out of time with a build in hand, the wave pauses to be run again.");
+        Assert.IsNull(ran.Value.Record.Closed);
+        Assert.IsTrue(heard.Any(e => e.Message.Contains("time limit is near", StringComparison.Ordinal)), "The wind-down is told as it passes.");
+        Assert.IsTrue(heard.Any(e => e.Message.Contains("stopping cycle " + First, StringComparison.Ordinal)), "The build is stopped at the last margin, and said so.");
+    }
+
+    [TestMethod]
     public async Task Finishing_a_wave_closes_it_where_it_stands_releasing_what_was_never_built_and_leaving_a_build_on_its_branch()
     {
         // D-252: cut short, nothing new starts; a cycle never built goes back to the list, and one whose build reached no
@@ -1141,7 +1172,7 @@ public sealed class RunMergeTests
     /// cycle on a blocker, as <c>sdlc wave defer</c> would, when told to; planning a successor opens its cycle and writes
     /// its plan, when told which cycle; anything else does nothing.
     /// </summary>
-    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null, bool stopAtEvidence = false, bool verdictUncommitted = false, bool blockedThenPass = false, bool blockedThenIdle = false, bool planOnRestart = false) : IAgentProcess
+    private sealed class Processes(string? blocked = null, string? deferTo = null, string? planAs = null, bool stopPlanning = false, bool noVerdict = false, string? said = null, string? noteWhy = null, IReadOnlyList<string>? noteAsks = null, bool stopAtEvidence = false, bool verdictUncommitted = false, bool blockedThenPass = false, bool blockedThenIdle = false, bool planOnRestart = false, string? hangs = null) : IAgentProcess
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> prompts = new();
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> stops = new();
@@ -1149,10 +1180,14 @@ public sealed class RunMergeTests
         private int running;
         private int most;
         private int builds;
+        private readonly TaskCompletionSource building = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int Most => most;
 
         public int Builds => builds;
+
+        /// <summary>Done once the first build has started.</summary>
+        public Task Building => building.Task;
 
         public IReadOnlyList<string> Prompts => [.. prompts];
 
@@ -1213,6 +1248,7 @@ public sealed class RunMergeTests
             }
 
             Interlocked.Increment(ref builds);
+            building.TrySetResult();
             int now = Interlocked.Increment(ref running);
             InterlockedMax(ref most, now);
 
@@ -1221,6 +1257,15 @@ public sealed class RunMergeTests
                 string id = prompt.Split(' ')[1];
 
                 await Task.Delay(300, cancellationToken);
+
+                // A build longer than the run has left, as one ran past a factory run's limit: it ends only when stopped.
+                if (id == hangs)
+                {
+                    Scratch.Write(launch.WorkingDirectory, "src/" + id + ".cs", "public static class C" + id + " { }\n");
+                    Scratch.Run(launch.WorkingDirectory, "add -A");
+                    Scratch.Run(launch.WorkingDirectory, "commit -m \"Code " + id + "\"");
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
 
                 int run = id == blocked ? started.AddOrUpdate(id, 1, (_, count) => count + 1) : 1;
 
@@ -1373,8 +1418,11 @@ public sealed class RunMergeTests
         }
     }
 
-    /// <summary>A clock whose waits end at once, moving its time on by each wait, so a limit is waited out in no time.</summary>
-    private sealed class SkippingClock : TimeProvider
+    /// <summary>
+    /// A clock whose waits end at once, moving its time on by each wait, so a limit is waited out in no time -- or, given a
+    /// task, once that task is done, so time only passes after what the test needs to have started.
+    /// </summary>
+    private sealed class SkippingClock(Task? from = null) : TimeProvider
     {
         private readonly DateTimeOffset start = new(2026, 11, 29, 2, 54, 0, TimeSpan.Zero);
         private long skipped;
@@ -1383,12 +1431,25 @@ public sealed class RunMergeTests
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            if (from is { IsCompleted: false } && dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan)
+            {
+                ITimer held = System.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                from.ContinueWith(_ => Skip(held, dueTime), TaskScheduler.Default);
+                return held;
+            }
+
             if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan)
             {
                 Interlocked.Add(ref skipped, dueTime.Ticks);
             }
 
             return System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+
+        private void Skip(ITimer held, TimeSpan dueTime)
+        {
+            Interlocked.Add(ref skipped, dueTime.Ticks);
+            held.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
         }
     }
 
